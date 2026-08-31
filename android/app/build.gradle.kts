@@ -23,7 +23,7 @@ android {
     // Pin to the NDK version actually installed in this SDK. It also satisfies
     // the highest requirement among plugins (jni needs >= 28.2), since NDK
     // releases are backward compatible.
-    ndkVersion = "29.0.14206865"
+    ndkVersion = "28.2.13676358"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
