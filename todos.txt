@@ -1,0 +1,62 @@
+  Here is a breakdown of the performance bottlenecks (lags) and functional bugs found across the codebase:
+  ──────
+  ### 1. Performance Bottlenecks & UI Lag
+  1. Full-Screen Rebuilds on Every Playback Position Tick (~5–10+ Hz)
+      • PlaybackController emits a new PlaybackState on every positionStream tick.
+      • Multiple widgets watch the entire playbackControllerProvider instead of using .select(...) for only the fields they need:
+          • NowPlayingScreen & _MediaCenterpiece: Rebuilds the entire screen—including IntrinsicHeight, SongArtwork, VibeChips, and transport
+          controls—several times per second.
+          • MiniPlayer: Docked on Library, Playlists, Folders, and Settings screens. It doesn't even display playback position, yet rebuilds its
+          BackdropFilter blur (GlassCard) and artwork on every position tick.
+          • WaveVisualizer: Already runs its own 60fps Ticker, yet also triggers full widget rebuilds on every position tick.
+          • _captureRequestedProvider, QueueScreen, FullScreenVisualizerScreen, and _TransportExtras similarly watch the unfiltered state.
+
+  2. Artwork Flicker & Platform Channel Spam
+      • SongArtwork uses QueryArtworkWidget without keepOldArtwork: true. Combined with the frequent parent rebuilds above (and list scrolling),
+      it repeatedly re-queries artwork over the platform channel and flashes placeholders.
+  3. Unmemoized Library Filtering/Sorting & Track-Change DB Churn
+      • Both LibraryScreen.build and _SongList.build run applyLibraryView synchronously inside build() (twice per build) instead of memoizing it
+      in a provider.
+      • Furthermore, whenever a track starts playing (PlaybackController), recordPlayed(song.id) updates the songs table in SQLite, causing
+      libraryStreamProvider to emit a new List<Song> and forcing all song lists and tiles to rebuild.
+  4. Sequential File I/O & Unbatched SQLite Updates on Startup
+      • SongRepository.detectMissingFiles (called in LibraryScreen.initState) loops sequentially through every song in the database, awaiting
+      File(row.filePath).exists() and issuing individual SQL UPDATE queries one by one.
+  5. All-Song Rebuild When Tagging a Single Song
+      • vibesForSongProvider watches the entire songVibeIdsStreamProvider map without .select(...), so adding or removing a vibe on one song
+      invalidates VibeChips for every song tile in the list.
+  6. Equalizer Slider Writes to SQLite on Every Drag Frame
+      • _EqualizerScreenState._onBandChanged calls updateBandGains (which writes to SQLite and triggers settings stream emissions) inside
+      onChanged on every pixel of slider drag instead of persisting on onChangeEnd.
+  7. Heavy Stacked BackdropFilter Blurs
+      • VisualizerSettingsScreen stacks 5 GlassCards (each running BackdropFilter(filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18))) alongside a
+      live 60fps WaveVisualizer preview and MiniPlayer, causing heavy GPU rasterization lag on Android.
+  ──────
+  ### 2. Functional & Logic Bugs
+
+  1. Real-Audio Visualizer Never Attaches in Gapless Mode (Dropped Audio Session ID)
+      • In AudioPlayerService, _sessionIdController is a plain .broadcast() stream that does not replay its last value.
+      • Because AudioPlayerService is initialized in main.dart:15-16 before runApp(), _gaplessPlayer.androidAudioSessionIdStream emits the session
+      ID before any UI provider is listening. When _androidAudioSessionIdProvider subscribes later, it never receives the session ID (null), so
+      the real-audio visualizer never starts in gapless mode.
+  2. Playlist Detail Screen & Add Songs Sheet Don't Update When Songs Change
+      • PlaylistRepository.watchPlaylistWithSongs only watches the playlists table (query.watchSingleOrNull()) and fetches playlist_songs via a
+      one-shot get() inside asyncMap.
+      • Adding songs (AddSongsSheet), removing a song (PlaylistDetailScreen), or reordering songs (#L147-L152) only mutates playlist_songs, so the
+      UI stays frozen with stale data until the screen is exited and reopened.
+  3. Startup Race Condition Deletes Imported Videos & Custom Folder Songs
+      • LibraryScreen.initState calls LibraryController.refresh on the first frame, which reads ref.read(settingsStreamProvider).value.
+      • Because the SQLite settings stream hasn't emitted yet on frame 1, settings is null and falls back to includeVideos: false and default
+      LibrarySourceFilter(). SongRepository.refreshFromDevice then runs _removeVideos() and _pruneFiltered(filter), wiping the user's video tracks
+      (along with their likes, vibes, and playlist entries) and custom-folder tracks on launch.
+  4. Double-Skip on Playback Error in Crossfade Mode
+      • When a track fails to load/play in crossfade mode, AudioPlayerService._onFadeError emits _errorIndexController.add(index) and calls
+      seekToNext().
+      • PlaybackController._onPlaybackError listens to that stream and also calls _player.seekToNext(), skipping two tracks instead of one.
+  5. Edited Metadata Doesn't Refresh on NowPlayingScreen
+      • NowPlayingScreen watches songStreamProvider(song.id) (liveSong), but only uses it for isLiked. It still renders song.title, song.artist,
+      and song.album from the stale queue item (#L174, #L185) and passes the stale object to TagEditorScreen.
+  6. Uncancellable Sleep Timer When Waiting for Track End
+      • In SleepTimerController._pauseAfterCurrentTrack, the ref.listen<PlaybackState> subscription is stored in a local variable instead of a
+      controller field. If the user cancels or restarts the timer after the countdown hits 0:00 (while waiting for the track to finish), the
+      listener remains active and still pauses playback on the next track change.

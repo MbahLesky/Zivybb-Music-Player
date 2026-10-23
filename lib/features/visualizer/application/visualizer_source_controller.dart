@@ -98,7 +98,7 @@ final _captureRequestedProvider = Provider<bool>((ref) {
   final settings =
       ref.watch(settingsStreamProvider).value ?? const AppSettings();
   if (!settings.realVisualizerEnabled) return false;
-  return ref.watch(playbackControllerProvider).isPlaying;
+  return ref.watch(playbackControllerProvider.select((s) => s.isPlaying));
 });
 
 final _androidAudioSessionIdProvider = StreamProvider<int?>((ref) {

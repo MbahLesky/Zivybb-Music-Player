@@ -18,8 +18,9 @@ class QueueScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final playback = ref.watch(playbackControllerProvider);
-    final queue = playback.queue;
+    final (queue, currentIndex) = ref.watch(
+      playbackControllerProvider.select((s) => (s.queue, s.currentIndex)),
+    );
 
     return Scaffold(
       appBar: GradientAppBar(
@@ -61,7 +62,7 @@ class QueueScreen extends ConsumerWidget {
                   .reorderQueue(oldIndex, newIndex),
               itemBuilder: (context, index) {
                 final song = queue[index];
-                final isCurrent = index == playback.currentIndex;
+                final isCurrent = index == currentIndex;
                 return Container(
                   key: ValueKey(song.id),
                   color: isCurrent

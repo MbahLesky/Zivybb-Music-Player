@@ -64,8 +64,25 @@ class NowPlayingScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final playback = ref.watch(playbackControllerProvider);
-    final song = playback.currentSong;
+    final (
+      song,
+      isPlaying,
+      shuffleEnabled,
+      repeatMode,
+      previewModeEnabled,
+      sourcePlaylistId,
+    ) = ref.watch(
+      playbackControllerProvider.select(
+        (s) => (
+          s.currentSong,
+          s.isPlaying,
+          s.shuffleEnabled,
+          s.repeatMode,
+          s.previewModeEnabled,
+          s.sourcePlaylistId,
+        ),
+      ),
+    );
     final settings =
         ref.watch(settingsStreamProvider).value ?? const AppSettings();
     // Watched separately so the like state reflects live edits, since
@@ -83,10 +100,10 @@ class NowPlayingScreen extends ConsumerWidget {
         actions: [
           AppBarIconAction(
             icon: const Icon(Icons.timelapse),
-            iconColor: playback.previewModeEnabled
+            iconColor: previewModeEnabled
                 ? Theme.of(context).colorScheme.primary
                 : Theme.of(context).colorScheme.onSurfaceVariant,
-            tooltip: playback.previewModeEnabled
+            tooltip: previewModeEnabled
                 ? 'Preview mode on (30s clips)'
                 : 'Preview mode off',
             onPressed: () => ref
@@ -206,36 +223,11 @@ class NowPlayingScreen extends ConsumerWidget {
                               ),
                               const _CrossfadeIndicator(),
                               const SizedBox(height: 8),
-                              _ProgressBar(
-                                position: playback.position,
-                                duration: playback.duration,
+                              _ProgressSection(
                                 settings: settings,
                                 onSeek: (value) => ref
                                     .read(playbackControllerProvider.notifier)
                                     .seek(value),
-                              ),
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                ),
-                                child: Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(
-                                      _format(playback.position),
-                                      style: Theme.of(
-                                        context,
-                                      ).textTheme.bodySmall,
-                                    ),
-                                    Text(
-                                      _format(playback.duration),
-                                      style: Theme.of(
-                                        context,
-                                      ).textTheme.bodySmall,
-                                    ),
-                                  ],
-                                ),
                               ),
                               const SizedBox(height: 8),
                               // Main transport: the play button as the single
@@ -271,10 +263,10 @@ class NowPlayingScreen extends ConsumerWidget {
                                   ),
                                   GradientFab(
                                     size: 72,
-                                    icon: playback.isPlaying
+                                    icon: isPlaying
                                         ? Icons.pause
                                         : Icons.play_arrow,
-                                    tooltip: playback.isPlaying
+                                    tooltip: isPlaying
                                         ? 'Pause'
                                         : 'Play',
                                     onPressed: () => ref
@@ -320,16 +312,16 @@ class NowPlayingScreen extends ConsumerWidget {
                                   if (!compact) ...[
                                     IconButton(
                                       icon: Icon(
-                                        playback.shuffleEnabled
+                                        shuffleEnabled
                                             ? Icons.shuffle_on_outlined
                                             : Icons.shuffle,
                                       ),
-                                      color: playback.shuffleEnabled
+                                      color: shuffleEnabled
                                           ? Theme.of(
                                               context,
                                             ).colorScheme.primary
                                           : null,
-                                      tooltip: playback.shuffleEnabled
+                                      tooltip: shuffleEnabled
                                           ? 'Shuffle on'
                                           : 'Shuffle off',
                                       onPressed: () => ref
@@ -340,17 +332,17 @@ class NowPlayingScreen extends ConsumerWidget {
                                     ),
                                     IconButton(
                                       icon: Icon(
-                                        playback.repeatMode == RepeatMode.one
+                                        repeatMode == RepeatMode.one
                                             ? Icons.repeat_one
                                             : Icons.repeat,
                                       ),
                                       color:
-                                          playback.repeatMode == RepeatMode.off
+                                          repeatMode == RepeatMode.off
                                           ? null
                                           : Theme.of(
                                               context,
                                             ).colorScheme.primary,
-                                      tooltip: switch (playback.repeatMode) {
+                                      tooltip: switch (repeatMode) {
                                         RepeatMode.off => 'Repeat off',
                                         RepeatMode.all => 'Repeat all',
                                         RepeatMode.one => 'Repeat one',
@@ -394,7 +386,7 @@ class NowPlayingScreen extends ConsumerWidget {
                                       context,
                                       ref,
                                       song,
-                                      playback.sourcePlaylistId,
+                                      sourcePlaylistId,
                                       compact: compact,
                                     ),
                                   ),
@@ -417,12 +409,6 @@ class NowPlayingScreen extends ConsumerWidget {
               ),
       ),
     );
-  }
-
-  String _format(Duration duration) {
-    final minutes = duration.inMinutes.remainder(60).toString().padLeft(2, '0');
-    final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
-    return '$minutes:$seconds';
   }
 
   void _showSpeedPicker(BuildContext context, WidgetRef ref, double current) {
@@ -603,15 +589,17 @@ class _MediaCenterpiece extends ConsumerWidget {
     // A circular style standing in for the seek bar takes the artwork slot
     // outright: the ring is the progress bar and the artwork sits inside it.
     if (settings.visualizerIsCircularSeekBar) {
-      final playback = ref.watch(playbackControllerProvider);
+      final (position, duration) = ref.watch(
+        playbackControllerProvider.select((s) => (s.position, s.duration)),
+      );
       return Center(
         child: FittedBox(
           fit: BoxFit.scaleDown,
           child: VisualizerRingSeekBar(
             song: song,
             size: artSize,
-            position: playback.position,
-            duration: playback.duration,
+            position: position,
+            duration: duration,
             showArtwork: settings.showAlbumArtInNowPlaying,
             onSeek: (value) =>
                 ref.read(playbackControllerProvider.notifier).seek(value),
@@ -683,6 +671,58 @@ class _ArtworkSlotVisualizer extends ConsumerWidget {
         ),
       ),
     );
+  }
+}
+
+/// Isolates `position` and `duration` rebuilds to the seek bar and time labels
+/// so the rest of [NowPlayingScreen] doesn't rebuild on every position tick.
+class _ProgressSection extends ConsumerWidget {
+  const _ProgressSection({
+    required this.settings,
+    required this.onSeek,
+  });
+
+  final AppSettings settings;
+  final ValueChanged<Duration> onSeek;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (position, duration) = ref.watch(
+      playbackControllerProvider.select((s) => (s.position, s.duration)),
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _ProgressBar(
+          position: position,
+          duration: duration,
+          settings: settings,
+          onSeek: onSeek,
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                _format(position),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              Text(
+                _format(duration),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  String _format(Duration duration) {
+    final minutes = duration.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return '$minutes:$seconds';
   }
 }
 

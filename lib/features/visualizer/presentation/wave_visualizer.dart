@@ -195,8 +195,11 @@ class _WaveVisualizerState extends ConsumerState<WaveVisualizer>
 
   @override
   Widget build(BuildContext context) {
-    final playback = ref.watch(playbackControllerProvider);
-    final song = playback.currentSong;
+    final (songId, isPlaying) = ref.watch(
+      playbackControllerProvider.select(
+        (s) => (s.currentSong?.id, s.isPlaying),
+      ),
+    );
     final style = ref.watch(visualizerStyleProvider);
     // Watched (not just read in the ticker) so a change to the bar count
     // rebuilds and resizes the arrays below on the next frame.
@@ -206,18 +209,18 @@ class _WaveVisualizerState extends ConsumerState<WaveVisualizer>
       _amplitudes = List.filled(_barCount, 0.08);
       _peaks = List.filled(_barCount, 0.08);
       _barPhases = VisualizerMath.barPhasesFor(
-        song?.id.hashCode ?? 0,
+        songId?.hashCode ?? 0,
         _barCount,
       );
     }
-    if (song?.id != _lastSongId) {
-      _lastSongId = song?.id;
+    if (songId != _lastSongId) {
+      _lastSongId = songId;
       _barPhases = VisualizerMath.barPhasesFor(
-        song?.id.hashCode ?? 0,
+        songId?.hashCode ?? 0,
         _barCount,
       );
       _simulatedTempo = VisualizerMath.simulatedTempoFor(
-        song?.id.hashCode ?? 0,
+        songId?.hashCode ?? 0,
       );
       // The previous track's loudness says nothing about this one, and
       // carrying it over would open the new track badly over- or
@@ -226,9 +229,9 @@ class _WaveVisualizerState extends ConsumerState<WaveVisualizer>
       _loudnessReference = 0;
     }
 
-    if (playback.isPlaying && !_ticker.isActive) {
+    if (isPlaying && !_ticker.isActive) {
       _ticker.start();
-    } else if (!playback.isPlaying && _ticker.isActive) {
+    } else if (!isPlaying && _ticker.isActive) {
       _ticker.stop();
     }
 

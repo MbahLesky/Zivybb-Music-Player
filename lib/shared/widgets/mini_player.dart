@@ -21,8 +21,9 @@ class MiniPlayer extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final playback = ref.watch(playbackControllerProvider);
-    final queuedSong = playback.currentSong;
+    final (queuedSong, isPlaying) = ref.watch(
+      playbackControllerProvider.select((s) => (s.currentSong, s.isPlaying)),
+    );
     if (queuedSong == null) {
       return const SizedBox.shrink();
     }
@@ -109,9 +110,9 @@ class MiniPlayer extends ConsumerWidget {
                     ),
                     IconButton(
                       icon: Icon(
-                        playback.isPlaying ? Icons.pause : Icons.play_arrow,
+                        isPlaying ? Icons.pause : Icons.play_arrow,
                       ),
-                      tooltip: playback.isPlaying ? 'Pause' : 'Play',
+                      tooltip: isPlaying ? 'Pause' : 'Play',
                       onPressed: () => ref
                           .read(playbackControllerProvider.notifier)
                           .togglePlayPause(),

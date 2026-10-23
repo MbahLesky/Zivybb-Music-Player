@@ -177,8 +177,11 @@ class _TransportExtras extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
-    final playback = ref.watch(playbackControllerProvider);
-    final song = playback.currentSong;
+    final (song, shuffleEnabled, repeatMode) = ref.watch(
+      playbackControllerProvider.select(
+        (s) => (s.currentSong, s.shuffleEnabled, s.repeatMode),
+      ),
+    );
     // Watched separately for the same reason Now Playing does: the queue
     // holds a snapshot, so its like state goes stale.
     final isLiked = song == null
@@ -205,25 +208,25 @@ class _TransportExtras extends ConsumerWidget {
         ),
         ListTile(
           leading: Icon(
-            playback.shuffleEnabled ? Icons.shuffle_on_outlined : Icons.shuffle,
-            color: playback.shuffleEnabled ? scheme.primary : null,
+            shuffleEnabled ? Icons.shuffle_on_outlined : Icons.shuffle,
+            color: shuffleEnabled ? scheme.primary : null,
           ),
           title: const Text('Shuffle'),
-          subtitle: Text(playback.shuffleEnabled ? 'On' : 'Off'),
+          subtitle: Text(shuffleEnabled ? 'On' : 'Off'),
           onTap: () =>
               Navigator.of(context).pop(NowPlayingMoreAction.toggleShuffle),
         ),
         ListTile(
           leading: Icon(
-            playback.repeatMode == RepeatMode.one
+            repeatMode == RepeatMode.one
                 ? Icons.repeat_one
                 : Icons.repeat,
-            color: playback.repeatMode == RepeatMode.off
+            color: repeatMode == RepeatMode.off
                 ? null
                 : scheme.primary,
           ),
           title: const Text('Repeat'),
-          subtitle: Text(switch (playback.repeatMode) {
+          subtitle: Text(switch (repeatMode) {
             RepeatMode.off => 'Off',
             RepeatMode.all => 'All',
             RepeatMode.one => 'This track',

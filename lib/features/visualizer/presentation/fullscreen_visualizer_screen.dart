@@ -77,8 +77,9 @@ class _FullScreenVisualizerScreenState
 
   @override
   Widget build(BuildContext context) {
-    final playback = ref.watch(playbackControllerProvider);
-    final song = playback.currentSong;
+    final (song, isPlaying) = ref.watch(
+      playbackControllerProvider.select((s) => (s.currentSong, s.isPlaying)),
+    );
     final scheme = Theme.of(context).colorScheme;
 
     return PopScope(
@@ -180,11 +181,11 @@ class _FullScreenVisualizerScreenState
                               IconButton(
                                 iconSize: 48,
                                 icon: Icon(
-                                  playback.isPlaying
+                                  isPlaying
                                       ? Icons.pause_circle_filled
                                       : Icons.play_circle_filled,
                                 ),
-                                tooltip: playback.isPlaying ? 'Pause' : 'Play',
+                                tooltip: isPlaying ? 'Pause' : 'Play',
                                 onPressed: () => ref
                                     .read(playbackControllerProvider.notifier)
                                     .togglePlayPause(),
