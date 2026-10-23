@@ -65,7 +65,7 @@ class NowPlayingScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final (
-      song,
+      queuedSong,
       isPlaying,
       shuffleEnabled,
       repeatMode,
@@ -85,12 +85,13 @@ class NowPlayingScreen extends ConsumerWidget {
     );
     final settings =
         ref.watch(settingsStreamProvider).value ?? const AppSettings();
-    // Watched separately so the like state reflects live edits, since
-    // `song` is a snapshot taken when the queue was loaded.
-    final liveSong = song == null
+    // Watched separately so the like state and edited metadata (title, artist,
+    // album) reflect live changes, since `queuedSong` is a snapshot taken when
+    // the queue was loaded.
+    final song = queuedSong == null
         ? null
-        : ref.watch(songStreamProvider(song.id)).value ?? song;
-    final isLiked = liveSong?.isLiked ?? song?.isLiked ?? false;
+        : ref.watch(songStreamProvider(queuedSong.id)).value ?? queuedSong;
+    final isLiked = song?.isLiked ?? false;
     final seekSeconds = settings.seekStep.inSeconds;
     final compact = settings.compactNowPlaying;
 

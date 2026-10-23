@@ -28,3 +28,5 @@
   - Updated `LibraryController.refresh` to await `settingsRepositoryProvider.currentSettings()` when `settingsStreamProvider.value` has not yet emitted on the first startup frame, preventing `refreshFromDevice` from falling back to `includeVideos: false` and default `LibrarySourceFilter()` on launch.
 - [x] **2.4 Double-Skip on Playback Error in Crossfade Mode**
   - Consolidated error-skipping (bounded by `shouldKeepSkippingAfterError`) inside `AudioPlayerService` and removed the duplicate `_player.seekToNext()` call from `PlaybackController._onPlaybackError` so crossfade playback errors only advance one track and standby preload errors do not skip the active track.
+- [x] **2.5 Edited Metadata Doesn't Refresh on NowPlayingScreen**
+  - Updated `NowPlayingScreen` to use the live `Song` emitted by `songStreamProvider(queuedSong.id)` (falling back to `queuedSong`) for `title`, `artist`, `album`, `isLiked`, and downstream sheets/screens (`TagEditorScreen`, `SaveToPlaylistSheet`, `VibeTaggingSheet`).
