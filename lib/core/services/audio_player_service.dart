@@ -234,6 +234,12 @@ class AudioPlayerService {
   void _onGaplessError(PlayerException error) {
     final index = error.index ?? _gaplessPlayer.currentIndex;
     if (index != null) _errorIndexController.add(index);
+    _consecutiveErrorSkips++;
+    if (!shouldKeepSkippingAfterError(_consecutiveErrorSkips)) {
+      unawaited(pause());
+      return;
+    }
+    unawaited(seekToNext().catchError((Object _) {}));
   }
 
   void _onFadeError(bool isPlayerA, PlayerException error) {
@@ -248,7 +254,7 @@ class AudioPlayerService {
         unawaited(pause());
         return;
       }
-      unawaited(seekToNext());
+      unawaited(seekToNext().catchError((Object _) {}));
     } else if (_fadeRampInProgress) {
       _cancelRamp();
     }
@@ -265,9 +271,10 @@ class AudioPlayerService {
 
   void _bindGaplessForwarding() {
     _cancelForwarding();
-    _fwdPosition = _gaplessPlayer.positionStream.listen(
-      _positionController.add,
-    );
+    _fwdPosition = _gaplessPlayer.positionStream.listen((position) {
+      if (position > const Duration(seconds: 1)) _consecutiveErrorSkips = 0;
+      _positionController.add(position);
+    });
     _fwdDuration = _gaplessPlayer.durationStream.listen(
       _durationController.add,
     );

@@ -249,17 +249,13 @@ class PlaybackController extends Notifier<PlaybackState> {
     }
   }
 
-  /// Marks the failed track missing and skips past it (SRS F-5.3): a
-  /// deleted or corrupt file should never crash playback.
+  /// Marks the failed track missing (SRS F-5.3). Skipping past a failed active
+  /// track is handled by [AudioPlayerService] itself so crossfade and gapless
+  /// engines share the same bounded retry budget without double-skipping.
   Future<void> _onPlaybackError(int index) async {
     if (index >= 0 && index < state.queue.length) {
       final song = state.queue[index];
       await ref.read(songRepositoryProvider).setMissing(song.id, true);
-    }
-    try {
-      await _player.seekToNext();
-    } catch (_) {
-      // Nothing left to skip to.
     }
   }
 
