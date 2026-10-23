@@ -101,10 +101,11 @@ final vibesForSongProvider = Provider.family<List<VibeTag>, String>((
   ref,
   songId,
 ) {
-  final tags = ref.watch(vibeTagsStreamProvider).value ?? const [];
-  final idsBySong = ref.watch(songVibeIdsStreamProvider).value ?? const {};
-  final ids = idsBySong[songId];
+  final ids = ref.watch(
+    songVibeIdsStreamProvider.select((v) => v.value?[songId]),
+  );
   if (ids == null || ids.isEmpty) return const [];
+  final tags = ref.watch(vibeTagsStreamProvider).value ?? const [];
   final idSet = ids.toSet();
   return [
     for (final tag in tags)

@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
@@ -133,12 +134,24 @@ class VibeTagRepository {
 
   /// Emits every song's vibe ids, keyed by song id, so list tiles can show
   /// their chips from one shared stream rather than a query per row.
+  ///
+  /// Reuses the previous list instance for any song whose vibe ids are
+  /// unchanged so `.select((v) => v.value?[songId])` only notifies the song
+  /// that was actually edited.
   Stream<Map<String, List<String>>> watchSongVibeIds() {
+    var previous = const <String, List<String>>{};
     return _database.select(_database.songVibes).watch().map((rows) {
       final bySong = <String, List<String>>{};
       for (final row in rows) {
         bySong.putIfAbsent(row.songId, () => []).add(row.vibeTagId);
       }
+      for (final entry in bySong.entries) {
+        final prevList = previous[entry.key];
+        if (prevList != null && listEquals(prevList, entry.value)) {
+          bySong[entry.key] = prevList;
+        }
+      }
+      previous = bySong;
       return bySong;
     });
   }
