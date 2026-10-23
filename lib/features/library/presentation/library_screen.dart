@@ -19,7 +19,6 @@ import '../../playback/application/playback_controller.dart';
 import '../../playlists/application/vibe_playlist_generator.dart';
 import '../../playlists/presentation/playlist_list_screen.dart';
 import '../../settings/presentation/settings_screen.dart';
-import '../../vibe_tagging/application/vibe_tagging_controller.dart';
 import '../application/library_controller.dart';
 import '../application/library_view_controller.dart';
 import 'folder_browser_tab.dart';
@@ -80,17 +79,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final missingCount =
-        ref.watch(missingSongsStreamProvider).value?.length ?? 0;
-    final library = ref.watch(libraryStreamProvider).value ?? const [];
+    final missingCount = ref.watch(
+      missingSongsStreamProvider.select((v) => v.value?.length ?? 0),
+    );
     // The shuffle button honours whatever the user has filtered down to, so
     // "shuffle all" never silently reaches past a search they can see.
-    final shuffleable = applyLibraryView(
-      library,
-      query: ref.watch(librarySearchQueryProvider),
-      view: ref.watch(libraryViewProvider),
-      vibeTaggedSongIds: ref.watch(vibeTaggedSongIdsProvider),
-      restrictToSongIds: ref.watch(libraryVibeCategoryRestrictionProvider),
+    final hasShuffleable = ref.watch(
+      filteredLibraryProvider.select((songs) => songs.isNotEmpty),
     );
 
     return DefaultTabController(
@@ -205,14 +200,14 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             );
           },
         ),
-        floatingActionButton: shuffleable.isEmpty
+        floatingActionButton: !hasShuffleable
             ? null
             : GradientFab(
                 icon: Icons.shuffle,
                 tooltip: 'Shuffle play all',
                 onPressed: () => ref
                     .read(playbackControllerProvider.notifier)
-                    .shuffleAndPlay(shuffleable),
+                    .shuffleAndPlay(ref.read(filteredLibraryProvider)),
               ),
         bottomNavigationBar: const MiniPlayer(),
       ),
@@ -225,24 +220,33 @@ class _AllSongsTab extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final library = ref.watch(libraryStreamProvider);
+    final status = ref.watch(
+      libraryStreamProvider.select(
+        (v) => (
+          isLoading: v.isLoading && !v.hasValue,
+          error: v.hasValue ? null : v.error,
+          hasAnySongs: v.value?.isNotEmpty ?? false,
+        ),
+      ),
+    );
+    final visible = ref.watch(filteredLibraryProvider);
     final scanStatus = ref.watch(libraryControllerProvider);
 
     return RefreshIndicator(
       onRefresh: () => ref.read(libraryControllerProvider.notifier).refresh(),
-      child: library.when(
-        data: (songs) => _SongList(
-          songs: songs,
-          emptyMessage: scanStatus.isLoading
-              ? 'Scanning your device for music…'
-              : scanStatus.hasError
-              ? 'Could not scan your music library. Pull down to try again.'
-              : 'No songs found yet. Pull down to scan.',
-        ),
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) =>
-            Center(child: Text('Failed to load library: $error')),
-      ),
+      child: status.isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : status.error != null
+          ? Center(child: Text('Failed to load library: ${status.error}'))
+          : _SongList(
+              visible: visible,
+              hasAnySongs: status.hasAnySongs,
+              emptyMessage: scanStatus.isLoading
+                  ? 'Scanning your device for music…'
+                  : scanStatus.hasError
+                  ? 'Could not scan your music library. Pull down to try again.'
+                  : 'No songs found yet. Pull down to scan.',
+            ),
     );
   }
 }
@@ -252,14 +256,27 @@ class _LikedSongsTab extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final liked = ref.watch(likedSongsStreamProvider);
+    final status = ref.watch(
+      likedSongsStreamProvider.select(
+        (v) => (
+          isLoading: v.isLoading && !v.hasValue,
+          error: v.hasValue ? null : v.error,
+          hasAnySongs: v.value?.isNotEmpty ?? false,
+        ),
+      ),
+    );
+    final visible = ref.watch(filteredLikedSongsProvider);
 
-    return liked.when(
-      data: (songs) =>
-          _SongList(songs: songs, emptyMessage: 'No liked songs yet.'),
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (error, _) =>
-          Center(child: Text('Failed to load liked songs: $error')),
+    if (status.isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (status.error != null) {
+      return Center(child: Text('Failed to load liked songs: ${status.error}'));
+    }
+    return _SongList(
+      visible: visible,
+      hasAnySongs: status.hasAnySongs,
+      emptyMessage: 'No liked songs yet.',
     );
   }
 }
@@ -268,28 +285,24 @@ class _LikedSongsTab extends ConsumerWidget {
 /// tabs. Both share one search query and sort order, so switching tabs keeps
 /// whatever view the user set up.
 class _SongList extends ConsumerWidget {
-  const _SongList({required this.songs, required this.emptyMessage});
+  const _SongList({
+    required this.visible,
+    required this.hasAnySongs,
+    required this.emptyMessage,
+  });
 
-  /// The unfiltered list; search and sort are applied here.
-  final List<Song> songs;
+  /// The already-filtered and sorted list from the memoized provider.
+  final List<Song> visible;
 
-  /// Shown when [songs] itself is empty (as opposed to being filtered empty,
+  /// Whether the underlying unfiltered source has any songs at all.
+  final bool hasAnySongs;
+
+  /// Shown when [hasAnySongs] is false (as opposed to being filtered empty,
   /// which gets a "no matches" message instead).
   final String emptyMessage;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final query = ref.watch(librarySearchQueryProvider);
-    final view = ref.watch(libraryViewProvider);
-    final visible = applyLibraryView(
-      songs,
-      query: query,
-      view: view,
-      vibeTaggedSongIds: ref.watch(vibeTaggedSongIdsProvider),
-      restrictToSongIds: ref.watch(libraryVibeCategoryRestrictionProvider),
-    );
-    final folderName = ref.watch(libraryVibeCategoryNameProvider);
-
     return Column(
       children: [
         const LibraryViewControls(),
@@ -301,12 +314,14 @@ class _SongList extends ConsumerWidget {
                       padding: const EdgeInsets.all(32),
                       child: Center(
                         child: Text(
-                          songs.isEmpty
+                          !hasAnySongs
                               ? emptyMessage
                               : noMatchMessage(
-                                  query: query,
-                                  view: view,
-                                  vibeFolderName: folderName,
+                                  query: ref.watch(librarySearchQueryProvider),
+                                  view: ref.watch(libraryViewProvider),
+                                  vibeFolderName: ref.watch(
+                                    libraryVibeCategoryNameProvider,
+                                  ),
                                 ),
                           textAlign: TextAlign.center,
                         ),

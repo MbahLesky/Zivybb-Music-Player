@@ -108,6 +108,20 @@ class Song {
     );
   }
 
+  /// Whether [other] renders identically in song lists (ignoring play-history
+  /// counters that are not shown on rows).
+  bool hasSameDisplayFields(Song other) =>
+      id == other.id &&
+      filePath == other.filePath &&
+      title == other.title &&
+      artist == other.artist &&
+      album == other.album &&
+      duration == other.duration &&
+      isVideo == other.isVideo &&
+      isLiked == other.isLiked &&
+      isMissing == other.isMissing &&
+      dateAdded == other.dateAdded;
+
   @override
   bool operator ==(Object other) => other is Song && other.id == id;
 

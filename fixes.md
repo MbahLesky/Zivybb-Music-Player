@@ -6,3 +6,6 @@
   - Scoped `playbackControllerProvider` watches using `.select(...)` in `NowPlayingScreen`, `_MediaCenterpiece`, `_TransportSection`, `_ProgressSlider`, `MiniPlayer`, `WaveVisualizer`, `visualizer_source_controller.dart`, `QueueScreen`, `FullScreenVisualizerScreen`, and `NowPlayingMoreSheet` so widgets only rebuild when their specific dependencies change.
 - [x] **1.2 Artwork Flicker & Platform Channel Spam**
   - Enabled `keepOldArtwork: true` on `QueryArtworkWidget` in `SongArtwork` to prevent placeholder flashes and redundant platform channel artwork reloads during widget rebuilds.
+- [x] **1.3 Unmemoized Library Filtering/Sorting & Track-Change DB Churn**
+  - Added memoized `filteredLibraryProvider` and `filteredLikedSongsProvider` in `library_view_controller.dart` and updated `LibraryScreen`, `_AllSongsTab`, `_LikedSongsTab`, and `_SongList` to consume them instead of running `applyLibraryView` twice per build.
+  - Added `Song.hasSameDisplayFields` deduplication to `filteredLibraryProvider` and `filteredLikedSongsProvider` so `recordPlayed` database updates on track changes do not force full song list rebuilds when the visible order and row fields are unchanged.
