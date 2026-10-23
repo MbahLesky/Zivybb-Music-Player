@@ -13,3 +13,5 @@
   - Parallelized `File.exists()` checks in bounded chunks of 32 in `SongRepository.detectMissingFiles()` and batched all `isMissing` updates into a single SQLite batch operation.
 - [x] **1.5 All-Song Rebuild When Tagging a Single Song**
   - Scoped `vibesForSongProvider` to watch `songVibeIdsStreamProvider.select((v) => v.value?[songId])` and preserved unchanged per-song `List<String>` instances in `VibeTagRepository.watchSongVibeIds()` so tagging one song only invalidates that song's `VibeChips`.
+- [x] **1.6 Equalizer Slider Writes to SQLite on Every Drag Frame**
+  - Updated `EqualizerScreen` so `_onBandChanged` only updates local `_dragGains` state during slider drags and persists `updateBandGains` to SQLite once in `_onBandSettled` (`onChangeEnd`).

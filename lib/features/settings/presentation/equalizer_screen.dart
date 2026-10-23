@@ -33,16 +33,19 @@ class _EqualizerScreenState extends ConsumerState<EqualizerScreen> {
   /// crossfade duration slider).
   List<double>? _dragGains;
 
-  Future<void> _onBandChanged(int band, double gain, List<double> current) {
+  void _onBandChanged(int band, double gain, List<double> current) {
     final updated = [...current];
     updated[band] = gain;
     setState(() => _dragGains = updated);
-    return ref
-        .read(equalizerPresetRepositoryProvider)
-        .updateBandGains(customEqualizerPresetId, updated);
   }
 
   Future<void> _onBandSettled() async {
+    final gains = _dragGains;
+    if (gains != null) {
+      await ref
+          .read(equalizerPresetRepositoryProvider)
+          .updateBandGains(customEqualizerPresetId, gains);
+    }
     // Selecting Custom last means the engine picks up the finished curve in
     // one go, rather than re-reading a half-dragged one.
     await ref
@@ -54,19 +57,15 @@ class _EqualizerScreenState extends ConsumerState<EqualizerScreen> {
   Future<void> _reset() async {
     final flat = List<double>.filled(equalizerBandLabels.length, 0);
     setState(() => _dragGains = flat);
-    await ref
-        .read(equalizerPresetRepositoryProvider)
-        .updateBandGains(customEqualizerPresetId, flat);
     await _onBandSettled();
   }
 
   @override
   Widget build(BuildContext context) {
     final presets = ref.watch(equalizerPresetsStreamProvider);
-    final currentPresetId = ref
-        .watch(settingsStreamProvider)
-        .value
-        ?.currentEqualizerPresetId;
+    final currentPresetId = ref.watch(
+      settingsStreamProvider.select((s) => s.value?.currentEqualizerPresetId),
+    );
     final controller = ref.read(settingsControllerProvider.notifier);
 
     // The curve the sliders show: mid-drag values, else whatever is active,
