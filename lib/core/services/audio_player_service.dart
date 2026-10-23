@@ -170,6 +170,14 @@ class AudioPlayerService {
   /// off between two players, each with its own session — the visualizer has
   /// to re-attach to the one actually playing.
   final _sessionIdController = StreamController<int?>.broadcast();
+  int? _lastSessionId;
+
+  void _emitSessionId(int? sessionId) {
+    _lastSessionId = sessionId;
+    if (!_sessionIdController.isClosed) {
+      _sessionIdController.add(sessionId);
+    }
+  }
 
   StreamSubscription<Duration>? _fwdPosition;
   StreamSubscription<Duration?>? _fwdDuration;
@@ -187,7 +195,21 @@ class AudioPlayerService {
 
   /// Emits the Android audio session ID of the active player, or `null` off
   /// Android and before one is assigned. Drives the real-audio visualizer.
-  Stream<int?> get androidAudioSessionIdStream => _sessionIdController.stream;
+  ///
+  /// Replays the latest known session ID to each new subscriber so listeners
+  /// attaching after `AudioPlayerService` construction (such as UI providers)
+  /// don't miss the gapless player's initial session ID emission.
+  Stream<int?> get androidAudioSessionIdStream => Stream<int?>.multi((
+    controller,
+  ) {
+    controller.add(_lastSessionId);
+    final sub = _sessionIdController.stream.listen(
+      controller.add,
+      onError: controller.addError,
+      onDone: controller.close,
+    );
+    controller.onCancel = sub.cancel;
+  });
 
   /// Emits the queue index of a track that failed to play (SRS F-5.3), e.g.
   /// because its file was deleted.
@@ -263,8 +285,9 @@ class AudioPlayerService {
     _fwdProcessingState = _gaplessPlayer.playerStateStream
         .map((state) => state.processingState)
         .listen(_processingStateController.add);
+    _emitSessionId(_gaplessPlayer.androidAudioSessionId);
     _fwdSessionId = _gaplessPlayer.androidAudioSessionIdStream.listen(
-      _sessionIdController.add,
+      _emitSessionId,
     );
   }
 
@@ -289,8 +312,9 @@ class AudioPlayerService {
             _onCrossfadeTrackCompleted(active);
           }
         });
+    _emitSessionId(active.androidAudioSessionId);
     _fwdSessionId = active.androidAudioSessionIdStream.listen(
-      _sessionIdController.add,
+      _emitSessionId,
     );
     // currentIndexStream is driven manually (_currentIndexController.add)
     // in crossfade mode — there's no single playlist to report it from.

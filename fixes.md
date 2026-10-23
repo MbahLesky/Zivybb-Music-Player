@@ -17,3 +17,8 @@
   - Updated `EqualizerScreen` so `_onBandChanged` only updates local `_dragGains` state during slider drags and persists `updateBandGains` to SQLite once in `_onBandSettled` (`onChangeEnd`).
 - [x] **1.7 Heavy Stacked BackdropFilter Blurs**
   - Made `BackdropFilter` opt-in (`enableBlur = false` by default) in `GlassCard` so stacked cards over flat surface gradients no longer trigger multiple offscreen GPU Gaussian blur passes alongside the 60fps `WaveVisualizer`, and scoped `settingsStreamProvider` watches in `VisualizerSettingsScreen`.
+
+## 2. Functional & Logic Bugs
+
+- [x] **2.1 Real-Audio Visualizer Never Attaches in Gapless Mode (Dropped Audio Session ID)**
+  - Cached `_lastSessionId` in `AudioPlayerService` and replayed it to new subscribers via `Stream<int?>.multi` on `androidAudioSessionIdStream` (as well as emitting the active player's current `androidAudioSessionId` on engine bind) so late-subscribing UI providers receive the gapless player's audio session ID.
