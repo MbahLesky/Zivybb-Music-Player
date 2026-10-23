@@ -10,30 +10,55 @@ The 1.0.0 and 1.1.0 sections below are reconstructed from git history — the ve
 number was not maintained per-change before this policy existed, so they summarise a
 range of work rather than a single release.
 
-## 1.3.0 — 2026-08-29
+## 1.4.2 — 2026-10-23
 
-### Added
-- **Library sources** (Settings ▸ Library): the library no longer swallows
-  everything the device calls audio. WhatsApp voice notes, call recordings,
-  ringtones, notification blips and alarms are left out by default — by the
-  folder they sit in and by a minimum track length — and every folder on the
-  device is listed with a switch, so anything the guess gets wrong is one tap
-  from being put back. Changing any of it rescans straight away, and clears
-  out what an earlier scan had already let in.
-- **Swipe gestures on Now Playing.** Across the artwork: sideways for the
-  previous/next track, up and down for the device media volume, with an
-  on-screen readout. The seek bar and the buttons below it are untouched.
-- **A compact Now Playing layout**, toggled from the app bar and remembered.
-  Artwork, title and the three transport buttons; shuffle, repeat, like and
-  save to playlist move into the "more" sheet rather than disappearing.
-- The mini player now follows you into Settings and its sub-screens.
-
-### Changed
-- The media scan also drops anything the media store itself files as a
-  ringtone, notification, alarm, podcast or audiobook, which it previously
-  accepted whenever the "is music" flag was merely unset.
-- Backups carry the library-source filter and the Now Playing layout choice
-  (format version 5). Older backups restore as before and leave both alone.
+### Fixed
+- **Real-audio visualizer never attaching in gapless mode.** The gapless audio
+  player emitted its Android audio session ID during app startup before any UI
+  provider subscribed to the broadcast stream. The latest session ID is now
+  cached and replayed to new subscribers so the real-audio visualizer attaches
+  reliably in both gapless and crossfade modes.
+- **Playlist detail screen and Add Songs sheet staying frozen after changes.**
+  Watching a playlist previously observed only the `playlists` table, so adding,
+  removing, or reordering tracks did not refresh the screen until it was closed
+  and reopened. Playlist details now watch a reactive join across `playlists`,
+  `playlist_songs`, and `songs`.
+- **Startup scan wiping imported videos and custom-folder tracks.** The initial
+  library refresh on frame 1 ran before the settings stream emitted from SQLite,
+  falling back to `includeVideos: false` and the default folder filter. Startup
+  scans now await persisted settings from the database when the stream has not
+  emitted yet.
+- **Double-skipping on playback errors in crossfade mode.** Both the crossfade
+  engine and `PlaybackController` advanced the queue when a track failed to
+  load, skipping two tracks instead of one (and skipping the active track if a
+  standby preload failed). Error skipping is now handled solely by
+  `AudioPlayerService` with a shared retry cap.
+- **Edited song metadata not updating on Now Playing.** `NowPlayingScreen` now
+  uses the live song stream for title, artist, album, and downstream sheets
+  (`TagEditorScreen`, `SaveToPlaylistSheet`, `VibeTaggingSheet`) instead of the
+  stale queue snapshot.
+- **Sleep timer "Finish current track" remaining armed after cancellation.**
+  Cancelling or restarting the sleep timer after the countdown reached `0:00`
+  now properly closes the track-end listener instead of still pausing on the
+  next track change.
+- **UI lag and redundant rebuilds during playback and scrolling.**
+  - Scoped `playbackControllerProvider` watches with `.select(...)` across
+    `NowPlayingScreen`, `MiniPlayer`, `WaveVisualizer`, `QueueScreen`,
+    `FullScreenVisualizerScreen`, and `NowPlayingMoreSheet` so position ticks no
+    longer rebuild full screens several times per second.
+  - Enabled `keepOldArtwork: true` in `SongArtwork` to eliminate artwork
+    flicker and redundant platform-channel queries.
+  - Memoized filtered library and liked song lists (`filteredLibraryProvider`
+    and `filteredLikedSongsProvider`) and deduplicated play-count updates so
+    starting a track no longer forces all song lists to re-filter and rebuild.
+  - Parallelized missing-file existence checks in chunks and batched SQLite
+    updates in `SongRepository.detectMissingFiles()`.
+  - Scoped `vibesForSongProvider` per song so tagging a single track no longer
+    rebuilds `VibeChips` on every row in the library.
+  - Deferred Equalizer band-gain SQLite writes until slider drag release.
+  - Avoided stacked offscreen `BackdropFilter` GPU blurs in `GlassCard` over
+    flat surface gradients and scoped settings watches in
+    `VisualizerSettingsScreen`.
 
 ## 1.4.1 — 2026-08-31
 
