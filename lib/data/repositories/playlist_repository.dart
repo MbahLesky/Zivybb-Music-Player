@@ -26,14 +26,41 @@ class PlaylistRepository {
   }
 
   /// Emits `null` if the playlist has been deleted.
+  ///
+  /// Uses a single joined `watch()` across `playlists`, `playlist_songs`, and
+  /// `songs` so adding, removing, or reordering tracks (or liking/editing a
+  /// track in the playlist) immediately updates open playlist screens.
   Stream<PlaylistWithSongs?> watchPlaylistWithSongs(String playlistId) {
-    final query = _database.select(_database.playlists)
-      ..where((t) => t.id.equals(playlistId));
+    final query =
+        _database.select(_database.playlists).join([
+            leftOuterJoin(
+              _database.playlistSongs,
+              _database.playlistSongs.playlistId.equalsExp(
+                _database.playlists.id,
+              ),
+            ),
+            leftOuterJoin(
+              _database.songs,
+              _database.songs.id.equalsExp(_database.playlistSongs.songId),
+            ),
+          ])
+          ..where(_database.playlists.id.equals(playlistId))
+          ..orderBy([OrderingTerm.asc(_database.playlistSongs.position)]);
 
-    return query.watchSingleOrNull().asyncMap((row) async {
-      if (row == null) return null;
-      final songs = await _songsForPlaylist(playlistId);
-      return PlaylistWithSongs(playlist: Playlist.fromRow(row), songs: songs);
+    return query.watch().map((rows) {
+      if (rows.isEmpty) return null;
+      final playlist = Playlist.fromRow(
+        rows.first.readTable(_database.playlists),
+      );
+      final songs = <Song>[
+        for (final row in rows)
+          if (row.readTableOrNull(_database.songs) case final songRow?)
+            Song.fromRow(songRow),
+      ];
+      return PlaylistWithSongs(
+        playlist: playlist,
+        songs: List.unmodifiable(songs),
+      );
     });
   }
 

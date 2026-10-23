@@ -22,3 +22,5 @@
 
 - [x] **2.1 Real-Audio Visualizer Never Attaches in Gapless Mode (Dropped Audio Session ID)**
   - Cached `_lastSessionId` in `AudioPlayerService` and replayed it to new subscribers via `Stream<int?>.multi` on `androidAudioSessionIdStream` (as well as emitting the active player's current `androidAudioSessionId` on engine bind) so late-subscribing UI providers receive the gapless player's audio session ID.
+- [x] **2.2 Playlist Detail Screen & Add Songs Sheet Don't Update When Songs Change**
+  - Replaced the `playlists`-only `watchSingleOrNull().asyncMap(...)` in `PlaylistRepository.watchPlaylistWithSongs` with a single reactive joined `watch()` across `playlists`, `playlist_songs`, and `songs` so adding, removing, reordering, or editing tracks updates the UI immediately.
