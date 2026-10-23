@@ -15,3 +15,5 @@
   - Scoped `vibesForSongProvider` to watch `songVibeIdsStreamProvider.select((v) => v.value?[songId])` and preserved unchanged per-song `List<String>` instances in `VibeTagRepository.watchSongVibeIds()` so tagging one song only invalidates that song's `VibeChips`.
 - [x] **1.6 Equalizer Slider Writes to SQLite on Every Drag Frame**
   - Updated `EqualizerScreen` so `_onBandChanged` only updates local `_dragGains` state during slider drags and persists `updateBandGains` to SQLite once in `_onBandSettled` (`onChangeEnd`).
+- [x] **1.7 Heavy Stacked BackdropFilter Blurs**
+  - Made `BackdropFilter` opt-in (`enableBlur = false` by default) in `GlassCard` so stacked cards over flat surface gradients no longer trigger multiple offscreen GPU Gaussian blur passes alongside the 60fps `WaveVisualizer`, and scoped `settingsStreamProvider` watches in `VisualizerSettingsScreen`.
