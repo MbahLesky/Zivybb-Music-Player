@@ -186,19 +186,53 @@ class SongRepository {
     });
   }
 
-  /// Checks every cached song's file for existence and updates [isMissing]
-  /// accordingly (SRS F-5.3). Awaits each check in turn — async `dart:io`
-  /// calls are dispatched off the main isolate's event loop, so this
-  /// doesn't block the UI (SRS N-3) — rather than spawning a dedicated
-  /// isolate, which is more than a personal-sized library needs.
+  /// Checks every cached song's file for existence in parallel chunks and
+  /// batches any [isMissing] updates into a single database write (SRS F-5.3).
   Future<void> detectMissingFiles() async {
     final rows = await _database.select(_database.songs).get();
-    for (final row in rows) {
-      final isMissingNow = !await File(row.filePath).exists();
-      if (isMissingNow != row.isMissing) {
-        await setMissing(row.id, isMissingNow);
+    if (rows.isEmpty) return;
+
+    final nowMissingIds = <String>[];
+    final nowPresentIds = <String>[];
+    const chunkSize = 32;
+
+    for (var i = 0; i < rows.length; i += chunkSize) {
+      final end = (i + chunkSize < rows.length) ? i + chunkSize : rows.length;
+      final chunk = rows.sublist(i, end);
+      final existsList = await Future.wait(
+        chunk.map((row) => File(row.filePath).exists()),
+      );
+      for (var j = 0; j < chunk.length; j++) {
+        final row = chunk[j];
+        final isMissingNow = !existsList[j];
+        if (isMissingNow != row.isMissing) {
+          if (isMissingNow) {
+            nowMissingIds.add(row.id);
+          } else {
+            nowPresentIds.add(row.id);
+          }
+        }
       }
     }
+
+    if (nowMissingIds.isEmpty && nowPresentIds.isEmpty) return;
+
+    await _database.batch((batch) {
+      if (nowMissingIds.isNotEmpty) {
+        batch.update(
+          _database.songs,
+          const SongsCompanion(isMissing: Value(true)),
+          where: (t) => t.id.isIn(nowMissingIds),
+        );
+      }
+      if (nowPresentIds.isNotEmpty) {
+        batch.update(
+          _database.songs,
+          const SongsCompanion(isMissing: Value(false)),
+          where: (t) => t.id.isIn(nowPresentIds),
+        );
+      }
+    });
   }
 
   Future<void> setMissing(String songId, bool isMissing) {

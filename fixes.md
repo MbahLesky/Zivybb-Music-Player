@@ -9,3 +9,5 @@
 - [x] **1.3 Unmemoized Library Filtering/Sorting & Track-Change DB Churn**
   - Added memoized `filteredLibraryProvider` and `filteredLikedSongsProvider` in `library_view_controller.dart` and updated `LibraryScreen`, `_AllSongsTab`, `_LikedSongsTab`, and `_SongList` to consume them instead of running `applyLibraryView` twice per build.
   - Added `Song.hasSameDisplayFields` deduplication to `filteredLibraryProvider` and `filteredLikedSongsProvider` so `recordPlayed` database updates on track changes do not force full song list rebuilds when the visible order and row fields are unchanged.
+- [x] **1.4 Sequential File I/O & Unbatched SQLite Updates on Startup**
+  - Parallelized `File.exists()` checks in bounded chunks of 32 in `SongRepository.detectMissingFiles()` and batched all `isMissing` updates into a single SQLite batch operation.
