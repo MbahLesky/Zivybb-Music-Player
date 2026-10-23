@@ -24,3 +24,5 @@
   - Cached `_lastSessionId` in `AudioPlayerService` and replayed it to new subscribers via `Stream<int?>.multi` on `androidAudioSessionIdStream` (as well as emitting the active player's current `androidAudioSessionId` on engine bind) so late-subscribing UI providers receive the gapless player's audio session ID.
 - [x] **2.2 Playlist Detail Screen & Add Songs Sheet Don't Update When Songs Change**
   - Replaced the `playlists`-only `watchSingleOrNull().asyncMap(...)` in `PlaylistRepository.watchPlaylistWithSongs` with a single reactive joined `watch()` across `playlists`, `playlist_songs`, and `songs` so adding, removing, reordering, or editing tracks updates the UI immediately.
+- [x] **2.3 Startup Race Condition Deletes Imported Videos & Custom Folder Songs**
+  - Updated `LibraryController.refresh` to await `settingsRepositoryProvider.currentSettings()` when `settingsStreamProvider.value` has not yet emitted on the first startup frame, preventing `refreshFromDevice` from falling back to `includeVideos: false` and default `LibrarySourceFilter()` on launch.
