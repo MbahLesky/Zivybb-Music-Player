@@ -36,15 +36,21 @@ class SleepTimerState {
 /// pauses rather than stops so resuming picks up exactly where it left off.
 class SleepTimerController extends Notifier<SleepTimerState> {
   Timer? _ticker;
+  ProviderSubscription<(int?, bool)>? _trackEndSubscription;
 
   @override
   SleepTimerState build() {
-    ref.onDispose(() => _ticker?.cancel());
+    ref.onDispose(() {
+      _ticker?.cancel();
+      _trackEndSubscription?.close();
+    });
     return const SleepTimerState();
   }
 
   void start(Duration duration, {bool finishCurrentTrack = false}) {
     _ticker?.cancel();
+    _trackEndSubscription?.close();
+    _trackEndSubscription = null;
     state = SleepTimerState(
       remaining: duration,
       finishCurrentTrack: finishCurrentTrack,
@@ -55,6 +61,8 @@ class SleepTimerController extends Notifier<SleepTimerState> {
   void cancel() {
     _ticker?.cancel();
     _ticker = null;
+    _trackEndSubscription?.close();
+    _trackEndSubscription = null;
     state = const SleepTimerState();
   }
 
@@ -96,16 +104,16 @@ class SleepTimerController extends Notifier<SleepTimerState> {
     );
 
     final startingIndex = ref.read(playbackControllerProvider).currentIndex;
-    late final ProviderSubscription<PlaybackState> subscription;
-    subscription = ref.listen<PlaybackState>(playbackControllerProvider, (
-      previous,
-      next,
-    ) {
-      if (next.currentIndex == startingIndex) return;
-      subscription.close();
-      ref.read(playbackControllerProvider.notifier).pause();
-      cancel();
-    });
+    _trackEndSubscription?.close();
+    _trackEndSubscription = ref.listen(
+      playbackControllerProvider.select((s) => (s.currentIndex, s.isPlaying)),
+      (previous, next) {
+        final (currentIndex, isPlaying) = next;
+        if (currentIndex == startingIndex && isPlaying) return;
+        ref.read(playbackControllerProvider.notifier).pause();
+        cancel();
+      },
+    );
   }
 }
 

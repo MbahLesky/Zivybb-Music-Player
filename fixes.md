@@ -30,3 +30,5 @@
   - Consolidated error-skipping (bounded by `shouldKeepSkippingAfterError`) inside `AudioPlayerService` and removed the duplicate `_player.seekToNext()` call from `PlaybackController._onPlaybackError` so crossfade playback errors only advance one track and standby preload errors do not skip the active track.
 - [x] **2.5 Edited Metadata Doesn't Refresh on NowPlayingScreen**
   - Updated `NowPlayingScreen` to use the live `Song` emitted by `songStreamProvider(queuedSong.id)` (falling back to `queuedSong`) for `title`, `artist`, `album`, `isLiked`, and downstream sheets/screens (`TagEditorScreen`, `SaveToPlaylistSheet`, `VibeTaggingSheet`).
+- [x] **2.6 Uncancellable Sleep Timer When Waiting for Track End**
+  - Stored `_trackEndSubscription` on `SleepTimerController`, scoped its listener via `.select((s) => (s.currentIndex, s.isPlaying))`, and ensured `cancel()`, `start()`, and `onDispose` close it so cancelling or restarting a timer after `0:00` properly disarms the track-end pause listener.
