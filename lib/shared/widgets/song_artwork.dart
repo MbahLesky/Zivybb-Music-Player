@@ -51,6 +51,7 @@ class SongArtwork extends StatelessWidget {
               artworkWidth: size,
               artworkHeight: size,
               artworkFit: BoxFit.cover,
+              keepOldArtwork: true,
               nullArtworkWidget:
                   fallback ?? _placeholder(context, Icons.music_note),
             ),
