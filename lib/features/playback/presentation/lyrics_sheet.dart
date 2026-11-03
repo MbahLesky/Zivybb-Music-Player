@@ -270,4 +270,3 @@ class _LyricsSheetState extends ConsumerState<LyricsSheet> {
     return '$mins:$secs';
   }
 }
-

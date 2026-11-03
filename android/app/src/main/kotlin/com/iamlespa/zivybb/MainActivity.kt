@@ -45,6 +45,25 @@ class MainActivity : AudioServiceActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, HOME_WIDGET_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "updateWidget" -> {
+                        val title = call.argument<String>("title")
+                        val artist = call.argument<String>("artist")
+                        val isPlaying = call.argument<Boolean>("isPlaying") ?: false
+                        ZivybbHomeWidgetProvider.updateAllWidgets(
+                            applicationContext,
+                            title = title,
+                            artist = artist,
+                            isPlaying = isPlaying,
+                        )
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -147,5 +166,6 @@ class MainActivity : AudioServiceActivity() {
 
     private companion object {
         const val VIDEO_CHANNEL = "com.lespa.zivybb/video_query"
+        const val HOME_WIDGET_CHANNEL = "com.lespa.zivybb/home_widget"
     }
 }

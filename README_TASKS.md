@@ -16,7 +16,7 @@ This document tracks all active, upcoming, and completed tasks for Zivybb. Every
 | 4 | Synchronized / Embedded Lyrics Viewer (`.lrc` & Manual Lyrics) | [Completed] | Feature (Minor) | `1.9.0+25` | Added `lyrics_parser.dart`, `LyricsSheet` with live highlight & tap-to-seek, sidecar `.lrc`/`.txt` detection, SQLite schema v18 `lyrics` column, and Tag Editor support. |
 | 5 | Multi-Vibe Smart Mix Builder ("Vibe Blender") | [Completed] | Feature (Minor) | `1.10.0+26` | Added `VibeBlenderSheet` (`blendVibeSongs`) on `PlaylistListScreen` to combine multiple vibes (`ANY`/`ALL`, exclude vibes, liked filter) and play, shuffle, or save as a playlist. |
 | 6 | Listening Stats & "Your Vibe Wrapped" Insights Dashboard | [Completed] | Feature (Minor) | `1.11.0+27` | Added `ListeningStatsScreen` (`computeListeningStats`) and `GameScoreRepository.watchTopScores` showing total plays, listening duration, vibe profile bars, top songs/artists, and Rhythm Mode high scores. |
-| 7 | Android Home Screen Media Widget (`TODO 2`) | [Pending] | Feature (Minor) | — | Native Android AppWidgetProvider with track metadata, like state, and transport controls wired to `ZivybbAudioHandler`. |
+| 7 | Android Home Screen Media Widget (`TODO 2`) | [Completed] | Feature (Minor) | `1.12.0+28` | Added `ZivybbHomeWidgetProvider`, `HomeWidgetService`, XML layout/provider resources, and `ZivybbAudioHandler` sync (`DONE 2` in `lib/main.dart`). |
 
 ---
 

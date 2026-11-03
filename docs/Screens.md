@@ -13,7 +13,7 @@ This document lists every screen in Version 1 of Zivybb, its purpose, key UI ele
 
 ### 2. Home / Library Screen
 - **Purpose:** Primary landing screen; entry point to the user's music.
-- **Key elements:** Tabs or segmented control for Playlists / Folders / All Songs, quick-access to Liked Songs, mini-player docked at the bottom, entry point to Song Discovery.
+- **Key elements:** Tabs or segmented control for Playlists / Folders / All Songs, quick-access to Liked Songs, multi-select batch action bar, mini-player docked at the bottom, entry points to Listening Insights (`ListeningStatsScreen`) and Song Discovery.
 - **Navigates to:** Playlist Detail, Folder Browser, Now Playing, Song Discovery.
 
 ### 3. Folder Browser Screen
@@ -23,7 +23,7 @@ This document lists every screen in Version 1 of Zivybb, its purpose, key UI ele
 
 ### 4. Playlist List Screen
 - **Purpose:** Shows all user-created playlists plus auto-generated mood/energy playlists.
-- **Key elements:** Playlist cards/thumbnails, "Create Playlist" action, distinction between manual and auto-generated playlists.
+- **Key elements:** Playlist cards/thumbnails, "Create Playlist" action, **Vibe Blender** multi-vibe smart mix builder (`VibeBlenderSheet`), distinction between manual and auto-generated playlists.
 - **Navigates to:** Playlist Detail.
 
 ### 5. Playlist Detail Screen
@@ -34,7 +34,7 @@ This document lists every screen in Version 1 of Zivybb, its purpose, key UI ele
 ### 6. Now Playing Screen
 - **Purpose:** Full playback experience for the current track.
 - **Key elements:** Beat-reactive wave visualizer, album art (if available), transport controls (play/pause/skip), progress bar, shuffle/crossfade indicators, mood tag display, quick-access to Equalizer and Tag Editor. A compact layout, toggled from the app bar, keeps only the artwork, title and three transport buttons and moves shuffle, repeat, like and save to playlist into the "more" sheet. Swiping across the artwork area changes track sideways and the device media volume vertically. The visualizer can also stand in for the progress bar: the wide styles become the track itself (played in colour, the rest grey), and the circular ones become a ring around the artwork with the artwork inside it.
-- **Navigates to:** Tag Editor, Equalizer, Mood Tagging, Rhythm Mode.
+- **Navigates to:** Tag Editor, Equalizer, Mood Tagging, Lyrics Sheet (`LyricsSheet`), Speed & Pitch Sheet, Rhythm Mode.
 
 ### 7. Mood Tagging Screen / Modal
 - **Purpose:** Assign or edit a mood/energy label for a song.

@@ -44,7 +44,7 @@ Android smartphones and tablets, built and run via the Flutter framework.
 | F-1.3 | The system shall support shuffle playback across a playlist, folder, or the full library. | High |
 | F-1.4 | The system shall support crossfade transitions between tracks. | Medium |
 | F-1.5 | The system shall support gapless playback between consecutive tracks. | Medium |
-| F-1.6 | The system shall provide equalizer presets that the user can select and apply. | Medium |
+| F-1.6 | The system shall provide equalizer presets, preamp loudness boost, independent pitch control, silence skipping, "Play next" / "Add to queue" actions, and an Android Home Screen media control widget. | Medium |
 
 ### 3.2 Browsing and Organization
 
@@ -71,7 +71,7 @@ Android smartphones and tablets, built and run via the Flutter framework.
 | ID | Requirement | Priority |
 |---|---|---|
 | F-4.1 | The system shall support playing a short preview clip (approximately 30 seconds) of a track before advancing to the next. | Low |
-| F-4.2 | The system shall automatically generate playlists based on the mood/energy tags present in the library. | Medium |
+| F-4.2 | The system shall automatically generate playlists based on the mood/energy tags present in the library, and provide a multi-vibe "Vibe Blender" smart mix builder and Listening Insights dashboard. | Medium |
 | F-4.3 | The system shall offer a song discovery feature that surfaces random, lesser-played tracks from artists already in the library. | Low |
 
 ### 3.5 Backup and Recovery
@@ -87,7 +87,7 @@ Android smartphones and tablets, built and run via the Flutter framework.
 
 | ID | Requirement | Priority |
 |---|---|---|
-| F-6.1 | The system shall allow the user to edit a song's metadata, including artist, album, and title. | Medium |
+| F-6.1 | The system shall allow the user to edit a song's metadata, including artist, album, title, and plain or synchronized `.lrc` lyrics, and display synchronized lyrics on Now Playing with tap-to-seek. | Medium |
 
 ## 4. Non-Functional Requirements
 

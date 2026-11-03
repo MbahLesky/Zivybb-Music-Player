@@ -39,7 +39,7 @@ Future<void> main() async {
 
 // DONE 1 (1.2.0; board fixed in 1.4.0): Add a New Feature. It's a gamification feature. First remove the equalizer button from the appbar in the playing now screen. Instead add the equalizer option in the more options (under Edit Tags). Then place the gamification icon in the appbar or the now playing screen. It works like this; When a user clicks on the button, either the interface changes to or opens gamification layout/screen opens. The interface or layout has just 3 parts. The first part displays the artwork of the music while the second part which is below the artwork displays the game. The game is like the music piano tile game. Where tiles come up based on the beats of the music. The lengths of the tiles can be based on the beats. The color of the tiles should be that of the visualizer and properties (length and others) should be based on the visualizer. Generally it's like a version of the visualizer but is clickable as the come up. Score per music should be calculated and displayed with highscore stored. The current score while playing should be displayed against the high score. As for the 3rd part, it's just the prev/pause/next buttons with the Song Title and the Score and Highscore displayed. This can be displayed above or below the artwork. (The artwork will later be used to display ads)
 
-// TODO 2: Add a home widget
+// DONE 2 (1.12.0): Add a home widget
 
 // DONE 3 (1.3.0): Swiping left or right on the now playing screen, goes to the previous or the next song. Swiping up or down, increases or reduces the volume. The swipe should be done where there aren't controls or sliders (the slider area and above)
 

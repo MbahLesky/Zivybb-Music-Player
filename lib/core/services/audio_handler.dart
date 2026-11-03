@@ -7,6 +7,7 @@ import '../../data/models/song.dart';
 import '../../data/repositories/song_repository.dart';
 import '../../features/playback/application/playback_controller.dart'
     as playback;
+import 'home_widget_service.dart';
 
 /// Custom action name for the notification's like button, round-tripped
 /// through `audio_service` back into [ZivybbAudioHandler.customAction].
@@ -124,11 +125,18 @@ class ZivybbAudioHandler extends BaseAudioHandler
                 song.duration != _liveSong!.duration;
             _liveSong = song;
             if (metadataChanged) {
-              final currentDuration = _ref
-                  .read(playback.playbackControllerProvider)
-                  .duration;
+              final currentState = _ref.read(
+                playback.playbackControllerProvider,
+              );
               mediaItem.add(
-                _toMediaItem(song, resolvedDuration: currentDuration),
+                _toMediaItem(song, resolvedDuration: currentState.duration),
+              );
+              unawaited(
+                HomeWidgetService.update(
+                  title: song.title,
+                  artist: song.artist,
+                  isPlaying: currentState.isPlaying,
+                ),
               );
             }
           }
@@ -167,6 +175,14 @@ class ZivybbAudioHandler extends BaseAudioHandler
         updatePosition: state.position,
         speed: state.speed,
         queueIndex: state.currentIndex,
+      ),
+    );
+    final activeSong = _liveSong ?? state.currentSong;
+    unawaited(
+      HomeWidgetService.update(
+        title: activeSong?.title,
+        artist: activeSong?.artist,
+        isPlaying: state.isPlaying,
       ),
     );
   }

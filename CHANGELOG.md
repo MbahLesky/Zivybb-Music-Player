@@ -10,6 +10,16 @@ The 1.0.0 and 1.1.0 sections below are reconstructed from git history — the ve
 number was not maintained per-change before this policy existed, so they summarise a
 range of work rather than a single release.
 
+## 1.12.0 — 2026-11-03
+
+### Added
+- **Android home screen media control widget (`TODO 2` in `lib/main.dart`).**
+  Added `ZivybbHomeWidgetProvider` (`zivybb_home_widget.xml`, `zivybb_home_widget_info.xml`,
+  `zivybb_widget_bg.xml`), `HomeWidgetService`, and `com.lespa.zivybb/home_widget` channel
+  wiring in `MainActivity.kt` and `ZivybbAudioHandler`. Displays live track title, artist, and
+  play/pause state on the Android home screen and routes Previous, Play/Pause, and Next taps
+  directly to `MediaButtonReceiver`.
+
 ## 1.11.0 — 2026-11-03
 
 ### Added
