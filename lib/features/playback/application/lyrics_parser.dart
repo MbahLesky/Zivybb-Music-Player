@@ -130,3 +130,4 @@ Future<ParsedLyrics> loadLyricsForSong(Song song) async {
 
   return ParsedLyrics.empty;
 }
+

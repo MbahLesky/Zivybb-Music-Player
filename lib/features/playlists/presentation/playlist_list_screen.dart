@@ -10,6 +10,7 @@ import '../../../shared/widgets/glass_card.dart';
 import '../application/playlist_controller.dart';
 import 'playlist_detail_screen.dart';
 import 'playlist_edit_dialog.dart';
+import 'vibe_blender_sheet.dart';
 
 /// Shows all user-created playlists plus auto-generated vibe playlists,
 /// as a grid of cover-art cards (Screens.md #4), searchable by
@@ -43,10 +44,22 @@ class _PlaylistListScreenState extends ConsumerState<PlaylistListScreen> {
           slivers: [
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                child: AppSearchField(
-                  hint: 'Search playlists',
-                  onChanged: (query) => setState(() => _query = query),
+                padding: const EdgeInsets.fromLTRB(16, 4, 12, 0),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: AppSearchField(
+                        hint: 'Search playlists',
+                        onChanged: (query) => setState(() => _query = query),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton.tonalIcon(
+                      icon: const Icon(Icons.auto_awesome, size: 18),
+                      label: const Text('Vibe Blender'),
+                      onPressed: () => VibeBlenderSheet.show(context),
+                    ),
+                  ],
                 ),
               ),
             ),

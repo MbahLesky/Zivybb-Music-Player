@@ -10,6 +10,15 @@ The 1.0.0 and 1.1.0 sections below are reconstructed from git history — the ve
 number was not maintained per-change before this policy existed, so they summarise a
 range of work rather than a single release.
 
+## 1.10.0 — 2026-11-03
+
+### Added
+- **Multi-vibe smart mix builder ("Vibe Blender").**
+  Added `VibeBlenderSheet` (`blendVibeSongs`) accessible from `PlaylistListScreen`. Lets users
+  combine multiple included vibes (*Match ANY* vs *Match ALL*), exclude specific vibes, and
+  filter to liked tracks, with live track counts and one-tap actions to *Play*, *Shuffle*, or
+  *Save as Playlist*.
+
 ## 1.9.0 — 2026-11-03
 
 ### Added
