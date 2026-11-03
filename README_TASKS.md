@@ -4,7 +4,7 @@ This document tracks all active, upcoming, and completed tasks for Zivybb. Every
 
 ---
 
-## Active Milestone: v1.6.x – v1.13.x Feature Additions & Refinements
+## Active Milestone: v1.6.x – v1.14.x Feature Additions & Refinements
 
 ### Tasks Overview
 
@@ -18,6 +18,7 @@ This document tracks all active, upcoming, and completed tasks for Zivybb. Every
 | 6 | Listening Stats & "Your Vibe Wrapped" Insights Dashboard | [Completed] | Feature (Minor) | `1.11.0+27` | Added `ListeningStatsScreen` (`computeListeningStats`) and `GameScoreRepository.watchTopScores` showing total plays, listening duration, vibe profile bars, top songs/artists, and Rhythm Mode high scores. |
 | 7 | Android Home Screen Media Widget (`TODO 2`) | [Completed] | Feature (Minor) | `1.12.0+28` | Added `ZivybbHomeWidgetProvider`, `HomeWidgetService`, XML layout/provider resources, and `ZivybbAudioHandler` sync (`DONE 2` in `lib/main.dart`). |
 | 8 | Rhythm Mode Overhaul: Difficulty Levels, AppBar Points, Bottom Seek Bar & Beat-Energy Sync | [Completed] | Feature & Fix (Minor) | `1.13.0+29` | Added `RhythmDifficulty` (`Easy`, `Medium`, `Hard`, SQLite schema v19), moved points/combo into `RhythmGameScreen` AppBar, added bottom seek bar, gated silent intro FFT noise in `AudioVisualizerBridge.kt` & `BeatDetector`, and scaled tile count/height to track beat energy. |
+| 9 | Rhythm Mode: Full-Screen Mode, Hold Tiles, Treble Tilt Balance & Bottom Controls | [Completed] | Feature & Fix (Minor) | `1.14.0+30` | Added `rhythmFullScreen` setting (schema v20), tap-and-hold tiles with multi-touch tracking and electric corona/sparks, balanced visualizer treble tilt (`TREBLE_TILT = 2.5`), bottom transport controls, transparent AppBar with top-edge falling tiles, smooth local drag on main player seek bar, and outro silence cutoff. |
 
 ---
 

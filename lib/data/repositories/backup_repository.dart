@@ -135,6 +135,7 @@ class BackupRepository {
             .overridesToJson(),
         'compactNowPlaying': settings.compactNowPlaying,
         'rhythmDifficulty': settings.rhythmDifficulty.name,
+        'rhythmFullScreen': settings.rhythmFullScreen,
       },
       'equalizer': {
         // Only the hand-tuned curve. The built-in presets are defined in
@@ -504,6 +505,8 @@ class BackupRepository {
       rhythmDifficulty:
           _enumByName(RhythmDifficulty.values, json['rhythmDifficulty']) ??
           current.rhythmDifficulty,
+      rhythmFullScreen:
+          json['rhythmFullScreen'] as bool? ?? current.rhythmFullScreen,
     );
   }
 

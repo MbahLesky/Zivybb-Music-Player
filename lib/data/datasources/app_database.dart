@@ -361,6 +361,11 @@ class Settings extends Table {
   TextColumn get rhythmDifficulty =>
       text().withDefault(const Constant('medium'))();
 
+  /// Rhythm Mode board fills the whole screen instead of sharing it with the
+  /// artwork panel.
+  BoolColumn get rhythmFullScreen =>
+      boolean().withDefault(const Constant(false))();
+
   @override
   Set<Column> get primaryKey => {id};
 
@@ -398,7 +403,7 @@ class AppDatabase extends _$AppDatabase {
   // those versions, so the steps below are all guarded by what the database
   // actually contains, and v12 converges the two histories.
   @override
-  int get schemaVersion => 19;
+  int get schemaVersion => 20;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -649,6 +654,11 @@ class AppDatabase extends _$AppDatabase {
       if (from < 19) {
         if (!await _hasColumn(m, 'settings', 'rhythm_difficulty')) {
           await m.addColumn(settings, settings.rhythmDifficulty);
+        }
+      }
+      if (from < 20) {
+        if (!await _hasColumn(m, 'settings', 'rhythm_full_screen')) {
+          await m.addColumn(settings, settings.rhythmFullScreen);
         }
       }
     },

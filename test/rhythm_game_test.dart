@@ -14,7 +14,6 @@ import 'package:zivybb/features/playback/application/playback_controller.dart';
 import 'package:zivybb/features/playback/presentation/now_playing_more_sheet.dart';
 import 'package:zivybb/features/playback/presentation/now_playing_screen.dart';
 import 'package:zivybb/features/visualizer/application/visualizer_source_controller.dart';
-import 'package:zivybb/shared/widgets/gradient_app_bar.dart';
 
 import 'support/fake_playback.dart';
 
@@ -184,6 +183,33 @@ void main() {
             judgement: HitJudgement.perfect,
           ),
         ],
+      );
+      expect(() => paint(painter), returnsNormally);
+    });
+
+    test('identifies hold tiles with sustain >= 280ms', () {
+      final shortTile = _tile(sustain: const Duration(milliseconds: 200));
+      final holdTile = _tile(sustain: const Duration(milliseconds: 350));
+      expect(shortTile.isHoldTile, isFalse);
+      expect(holdTile.isHoldTile, isTrue);
+    });
+
+    test('paints active hold effects without throwing', () {
+      final painter = RhythmTilePainter(
+        tiles: [_tile(lane: 2, sustain: const Duration(milliseconds: 500))],
+        nowMs: () => 500,
+        laneCount: 4,
+        color: const Color(0xFF673AB7),
+        hitLineFraction: 0.82,
+        activeHolds: {
+          1: const ActiveHoldInfo(
+            tileId: 1,
+            lane: 2,
+            progress: 0.4,
+            tailY: 200,
+            headY: 500,
+          ),
+        },
       );
       expect(() => paint(painter), returnsNormally);
     });
@@ -460,7 +486,7 @@ void main() {
     );
 
     testWidgets(
-      'places points in the AppBar and the seek bar below the board',
+      'places points in the transparent AppBar and controls below the board without seek bar',
       (tester) async {
         final database = AppDatabase.connect(NativeDatabase.memory());
         addTearDown(database.close);
@@ -475,37 +501,41 @@ void main() {
         );
         await tester.pump();
 
-        // Points and difficulty badge live inside the GradientAppBar.
+        // Points and difficulty badge live inside the AppBar.
         expect(
           find.descendant(
-            of: find.byType(GradientAppBar),
+            of: find.byType(AppBar),
             matching: find.textContaining('Score 0'),
           ),
           findsOneWidget,
         );
         expect(
           find.descendant(
-            of: find.byType(GradientAppBar),
+            of: find.byType(AppBar),
             matching: find.textContaining('Best 0'),
           ),
           findsOneWidget,
         );
         expect(
           find.descendant(
-            of: find.byType(GradientAppBar),
+            of: find.byType(AppBar),
             matching: find.text('Medium'),
           ),
           findsOneWidget,
         );
 
-        // Seek bar (Slider) is rendered below the board.
-        final sliderFinder = find.byType(Slider);
-        expect(sliderFinder, findsOneWidget);
-        final appBarBottom = tester
-            .getBottomLeft(find.byType(GradientAppBar))
-            .dy;
-        final sliderTop = tester.getTopLeft(sliderFinder).dy;
-        expect(sliderTop, greaterThan(appBarBottom));
+        // Seek bar (Slider) is removed from the game screen.
+        expect(find.byType(Slider), findsNothing);
+
+        // Bottom transport controls (skip_previous, play/pause, skip_next) are rendered below the board.
+        expect(find.byIcon(Icons.skip_previous), findsOneWidget);
+        expect(find.byIcon(Icons.pause_circle_filled), findsOneWidget);
+        expect(find.byIcon(Icons.skip_next), findsOneWidget);
+
+        final appBarBottom = tester.getBottomLeft(find.byType(AppBar)).dy;
+        final controlsTop =
+            tester.getTopLeft(find.byIcon(Icons.pause_circle_filled)).dy;
+        expect(controlsTop, greaterThan(appBarBottom));
 
         await _teardown(tester);
       },

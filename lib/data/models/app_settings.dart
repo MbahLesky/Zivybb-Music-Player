@@ -376,6 +376,7 @@ class AppSettings {
     this.librarySourceFilter = const LibrarySourceFilter(),
     this.compactNowPlaying = false,
     this.rhythmDifficulty = RhythmDifficulty.medium,
+    this.rhythmFullScreen = false,
   });
 
   final bool adaptiveDarkModeEnabled;
@@ -422,6 +423,10 @@ class AppSettings {
 
   /// Difficulty level for Rhythm Mode (tile fall speed and beat sensitivity).
   final RhythmDifficulty rhythmDifficulty;
+
+  /// Whether Rhythm Mode's board fills the whole screen (true) or shares it
+  /// with the artwork panel above it (false).
+  final bool rhythmFullScreen;
 
   /// The placement actually in force.
   ///
@@ -487,6 +492,7 @@ class AppSettings {
     LibrarySourceFilter? librarySourceFilter,
     bool? compactNowPlaying,
     RhythmDifficulty? rhythmDifficulty,
+    bool? rhythmFullScreen,
   }) {
     return AppSettings(
       adaptiveDarkModeEnabled:
@@ -520,6 +526,7 @@ class AppSettings {
       librarySourceFilter: librarySourceFilter ?? this.librarySourceFilter,
       compactNowPlaying: compactNowPlaying ?? this.compactNowPlaying,
       rhythmDifficulty: rhythmDifficulty ?? this.rhythmDifficulty,
+      rhythmFullScreen: rhythmFullScreen ?? this.rhythmFullScreen,
     );
   }
 }

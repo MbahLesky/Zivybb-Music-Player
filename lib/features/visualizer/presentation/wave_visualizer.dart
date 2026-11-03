@@ -88,6 +88,7 @@ class _WaveVisualizerState extends ConsumerState<WaveVisualizer>
   /// the rolling loudness the levels are normalised against.
   List<double>? _previousBands;
   double _loudnessReference = 0;
+  List<double> _bandReferences = const [];
 
   /// The tuning in force: an explicit override, else the saved settings.
   ///
@@ -175,7 +176,21 @@ class _WaveVisualizerState extends ConsumerState<WaveVisualizer>
     _loudnessReference +=
         (peak - _loudnessReference) * (rate * deltaSeconds).clamp(0.0, 1.0);
 
-    return VisualizerMath.normalise(emphasised, _loudnessReference);
+    // Per-band references, so the treble is judged against the treble and
+    // not against the (always louder) bass — what keeps the tall bars from
+    // piling up on the left.
+    _bandReferences = VisualizerMath.followBands(
+      _bandReferences,
+      emphasised,
+      rise: _referenceRisePerSecond * deltaSeconds,
+      fall: _referenceFallPerSecond * deltaSeconds,
+    );
+
+    return VisualizerMath.normaliseBalanced(
+      emphasised,
+      _bandReferences,
+      _loudnessReference,
+    );
   }
 
   /// The build-in/fade-out multiplier for where the track currently is.
@@ -225,6 +240,7 @@ class _WaveVisualizerState extends ConsumerState<WaveVisualizer>
       // under-scaled until the reference caught up.
       _previousBands = null;
       _loudnessReference = 0;
+      _bandReferences = const [];
     }
 
     if (isPlaying && !_ticker.isActive) {

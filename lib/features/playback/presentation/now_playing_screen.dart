@@ -671,25 +671,42 @@ class _ArtworkSlotVisualizer extends ConsumerWidget {
 
 /// Isolates `position` and `duration` rebuilds to the seek bar and time labels
 /// so the rest of [NowPlayingScreen] doesn't rebuild on every position tick.
-class _ProgressSection extends ConsumerWidget {
+class _ProgressSection extends ConsumerStatefulWidget {
   const _ProgressSection({required this.settings, required this.onSeek});
 
   final AppSettings settings;
   final ValueChanged<Duration> onSeek;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_ProgressSection> createState() => _ProgressSectionState();
+}
+
+class _ProgressSectionState extends ConsumerState<_ProgressSection> {
+  double? _dragMs;
+
+  @override
+  Widget build(BuildContext context) {
     final (position, duration) = ref.watch(
       playbackControllerProvider.select((s) => (s.position, s.duration)),
     );
+    final currentMs = _dragMs ?? position.inMilliseconds.toDouble();
+    final displayPosition = Duration(
+      milliseconds: currentMs.round().clamp(0, duration.inMilliseconds),
+    );
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         _ProgressBar(
           position: position,
           duration: duration,
-          settings: settings,
-          onSeek: onSeek,
+          dragMs: _dragMs,
+          settings: widget.settings,
+          onDragChanged: (value) => setState(() => _dragMs = value),
+          onSeek: (target) {
+            setState(() => _dragMs = null);
+            widget.onSeek(target);
+          },
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -697,7 +714,7 @@ class _ProgressSection extends ConsumerWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                _format(position),
+                _format(displayPosition),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               Text(
@@ -729,13 +746,17 @@ class _ProgressBar extends ConsumerWidget {
   const _ProgressBar({
     required this.position,
     required this.duration,
+    required this.dragMs,
     required this.settings,
+    required this.onDragChanged,
     required this.onSeek,
   });
 
   final Duration position;
   final Duration duration;
+  final double? dragMs;
   final AppSettings settings;
+  final ValueChanged<double?> onDragChanged;
   final ValueChanged<Duration> onSeek;
 
   static const _height = 56.0;
@@ -753,13 +774,20 @@ class _ProgressBar extends ConsumerWidget {
       );
     }
 
+    final maxMs = duration.inMilliseconds > 0
+        ? duration.inMilliseconds.toDouble()
+        : 1.0;
+    final valueMs = (dragMs ?? position.inMilliseconds.toDouble()).clamp(
+      0.0,
+      maxMs,
+    );
+
     return Slider(
       min: 0,
-      max: duration.inMilliseconds > 0 ? duration.inMilliseconds.toDouble() : 1,
-      value: position.inMilliseconds
-          .clamp(0, duration.inMilliseconds)
-          .toDouble(),
-      onChanged: (value) => onSeek(Duration(milliseconds: value.round())),
+      max: maxMs,
+      value: valueMs,
+      onChanged: onDragChanged,
+      onChangeEnd: (value) => onSeek(Duration(milliseconds: value.round())),
     );
   }
 }

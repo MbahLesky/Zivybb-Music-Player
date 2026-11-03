@@ -87,6 +87,13 @@ final rhythmDifficultyProvider = Provider<RhythmDifficulty>((ref) {
   return settings.rhythmDifficulty;
 });
 
+/// Whether Rhythm Mode's board takes the whole screen.
+final rhythmFullScreenProvider = Provider<bool>((ref) {
+  final settings =
+      ref.watch(settingsStreamProvider).value ?? const AppSettings();
+  return settings.rhythmFullScreen;
+});
+
 /// Applies settings changes made from the Settings screen.
 class SettingsController extends Notifier<AsyncValue<void>> {
   @override
@@ -271,6 +278,13 @@ class SettingsController extends Notifier<AsyncValue<void>> {
     state = await AsyncValue.guard(
       () =>
           ref.read(settingsRepositoryProvider).setRhythmDifficulty(difficulty),
+    );
+  }
+
+  Future<void> setRhythmFullScreen(bool enabled) async {
+    state = const AsyncValue.loading();
+    state = await AsyncValue.guard(
+      () => ref.read(settingsRepositoryProvider).setRhythmFullScreen(enabled),
     );
   }
 }

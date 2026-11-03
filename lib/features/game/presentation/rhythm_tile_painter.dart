@@ -1,9 +1,27 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
 import '../application/game_scoring.dart';
 import '../application/tile_geometry.dart';
+
+/// Info for an ongoing tap-and-hold on a long tile.
+class ActiveHoldInfo {
+  const ActiveHoldInfo({
+    required this.tileId,
+    required this.lane,
+    required this.progress,
+    required this.tailY,
+    required this.headY,
+  });
+
+  final int tileId;
+  final int lane;
+  final double progress;
+  final double tailY;
+  final double headY;
+}
 
 /// A momentary hit animation effect when a tile is tapped or missed.
 class HitEffect {
@@ -35,6 +53,7 @@ class RhythmTilePainter extends CustomPainter {
     required this.hitLineFraction,
     this.flashes = const {},
     this.hitEffects = const [],
+    this.activeHolds = const {},
     super.repaint,
   });
 
@@ -51,6 +70,9 @@ class RhythmTilePainter extends CustomPainter {
 
   /// Transient ripple animations on struck tiles.
   final List<HitEffect> hitEffects;
+
+  /// Active tap-and-holds mapped by tile ID.
+  final Map<int, ActiveHoldInfo> activeHolds;
 
   /// The visualizer's two-tone partner: hue +42°, a little lighter.
   Color get _accent {
@@ -74,6 +96,7 @@ class RhythmTilePainter extends CustomPainter {
     _paintReceptors(canvas, size, laneWidth, hitLineY, now);
     _paintTiles(canvas, size, laneWidth, hitLineY, now);
     _paintHitLine(canvas, size, hitLineY);
+    _paintHoldEffects(canvas, size, laneWidth, hitLineY, now);
     _paintHitEffects(canvas, size, laneWidth, now);
   }
 
@@ -168,24 +191,36 @@ class RhythmTilePainter extends CustomPainter {
     for (final tile in tiles) {
       if (tile.lane < 0 || tile.lane >= laneCount) continue;
 
-      final head = TileGeometry.headY(
-        nowMs: now,
-        hitMs: tile.hitMs,
-        travelMs: tile.travelMs,
-        hitLineY: hitLineY,
-      );
-      if (!head.isFinite) continue;
+      final hold = activeHolds[tile.id];
+      double head;
+      double top;
+      double length;
 
-      final length = TileGeometry.lengthPx(
-        sustain: tile.sustain,
-        travelMs: tile.travelMs,
-        hitLineY: hitLineY,
-        level: tile.level,
-      );
-      // The tile hangs above its head: the head is the edge that meets the
-      // hit line, so the body trails behind it.
-      final top = head - length;
-      if (top > size.height || head < 0) continue;
+      if (hold != null) {
+        // While held, the head is pinned at the hit line and the tile body
+        // trails upwards to tailY, shrinking as it is consumed.
+        head = hitLineY;
+        top = hold.tailY.clamp(0.0, hitLineY);
+        length = (head - top).clamp(0.0, hitLineY);
+        if (length <= 0) continue;
+      } else {
+        head = TileGeometry.headY(
+          nowMs: now,
+          hitMs: tile.hitMs,
+          travelMs: tile.travelMs,
+          hitLineY: hitLineY,
+        );
+        if (!head.isFinite) continue;
+
+        length = TileGeometry.lengthPx(
+          sustain: tile.sustain,
+          travelMs: tile.travelMs,
+          hitLineY: hitLineY,
+          level: tile.level,
+        );
+        top = head - length;
+        if (top > size.height || head < 0) continue;
+      }
 
       final rect = RRect.fromRectAndRadius(
         Rect.fromLTWH(
@@ -198,23 +233,137 @@ class RhythmTilePainter extends CustomPainter {
       );
 
       final level = tile.level.isFinite ? tile.level.clamp(0.0, 1.0) : 0.0;
+      final isHeld = hold != null;
       final body = Paint()
-        ..shader = ui.Gradient.linear(Offset(0, top), Offset(0, top + length), [
-          Color.lerp(color, _accent, level * 0.8) ?? color,
-          color.withValues(alpha: 0.82),
-        ]);
+        ..shader = ui.Gradient.linear(
+          Offset(0, top),
+          Offset(0, top + length),
+          isHeld
+              ? [
+                  Colors.white.withValues(alpha: 0.95),
+                  _accent,
+                  color.withValues(alpha: 0.95),
+                ]
+              : [
+                  Color.lerp(color, _accent, level * 0.8) ?? color,
+                  color.withValues(alpha: 0.82),
+                ],
+          isHeld ? const [0.0, 0.4, 1.0] : null,
+        );
 
-      // Glow only for the strong hits. A blur per tile per frame is the most
-      // expensive thing on this screen, and a quiet tile does not need one.
-      if (tile.strength > 0.45) {
+      // Glow only for the strong hits or when actively held.
+      if (isHeld || tile.strength > 0.45) {
         canvas.drawRRect(
           rect,
           Paint()
-            ..color = _accent.withValues(alpha: 0.45)
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
+            ..color = _accent.withValues(alpha: isHeld ? 0.65 : 0.45)
+            ..maskFilter = MaskFilter.blur(BlurStyle.normal, isHeld ? 12 : 8),
         );
       }
       canvas.drawRRect(rect, body);
+
+      // Distinctive visual for hold tiles: longitudinal center track + head indicator
+      if (tile.isHoldTile && length > 44) {
+        final cx = tile.lane * laneWidth + laneWidth / 2;
+        // Inner sustained beam line
+        canvas.drawLine(
+          Offset(cx, top + 8),
+          Offset(cx, head - 8),
+          Paint()
+            ..color = Colors.white.withValues(alpha: isHeld ? 0.85 : 0.45)
+            ..strokeWidth = isHeld ? 3.5 : 2.0
+            ..strokeCap = StrokeCap.round,
+        );
+        // Head pill outline / accent
+        final headRect = RRect.fromRectAndRadius(
+          Rect.fromLTWH(
+            tile.lane * laneWidth + inset + 4,
+            head - 14,
+            laneWidth - inset * 2 - 8,
+            10,
+          ),
+          const Radius.circular(5),
+        );
+        canvas.drawRRect(
+          headRect,
+          Paint()
+            ..color = Colors.white.withValues(alpha: isHeld ? 0.95 : 0.6)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5,
+        );
+      }
+    }
+  }
+
+  void _paintHoldEffects(
+    Canvas canvas,
+    Size size,
+    double laneWidth,
+    double hitLineY,
+    double now,
+  ) {
+    if (activeHolds.isEmpty) return;
+
+    for (final hold in activeHolds.values) {
+      final cx = (hold.lane + 0.5) * laneWidth;
+      final cy = hitLineY;
+
+      // 1. Column illumination beam from hitLine up to tile top
+      final topY = hold.tailY.clamp(0.0, hitLineY);
+      final beamRect = Rect.fromLTWH(
+        hold.lane * laneWidth + laneWidth * 0.10,
+        topY,
+        laneWidth * 0.80,
+        hitLineY - topY,
+      );
+      canvas.drawRect(
+        beamRect,
+        Paint()
+          ..shader = ui.Gradient.linear(
+            Offset(0, topY),
+            Offset(0, hitLineY),
+            [
+              _accent.withValues(alpha: 0.05),
+              _accent.withValues(alpha: 0.30),
+            ],
+          ),
+      );
+
+      // 2. Multi-ring pulsating energy corona at the receptor contact
+      final pulse = (math.sin(now * 0.035) + 1.0) / 2.0; // 0..1 oscillating
+      final outerRadius = 24.0 + pulse * 10.0;
+      canvas.drawCircle(
+        Offset(cx, cy),
+        outerRadius,
+        Paint()
+          ..color = _accent.withValues(alpha: 0.35 + pulse * 0.25)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10),
+      );
+
+      // Inner white-hot laser spark
+      canvas.drawCircle(
+        Offset(cx, cy),
+        10.0 + pulse * 3.0,
+        Paint()
+          ..color = Colors.white.withValues(alpha: 0.95)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+      );
+
+      // 3. Dynamic shooting sparks / lightning arcs rising into the tile
+      for (var s = 0; s < 6; s++) {
+        final sparkPhase = (now * 0.015 + s * 1.1) % 1.0;
+        final sparkDist = sparkPhase * 36.0;
+        final sparkAngle = -math.pi / 2 + (math.sin(s * 2.3 + now * 0.02)) * 0.6;
+        final sx = cx + math.cos(sparkAngle) * sparkDist;
+        final sy = cy + math.sin(sparkAngle) * sparkDist;
+        final sparkAlpha = (1.0 - sparkPhase).clamp(0.0, 1.0);
+
+        canvas.drawCircle(
+          Offset(sx, sy),
+          2.5 * sparkAlpha,
+          Paint()..color = Colors.white.withValues(alpha: 0.85 * sparkAlpha),
+        );
+      }
     }
   }
 

@@ -41,6 +41,12 @@ class AudioVisualizerBridge(messenger: BinaryMessenger) :
          * rumble and encoder noise that would otherwise peg the first bar.
          */
         private const val FIRST_BIN = 2
+
+        /**
+         * Extra gain applied to the highest band relative to the lowest, to
+         * offset music's natural bass-heavy spectral tilt.
+         */
+        private const val TREBLE_TILT = 2.5
     }
 
     private val methodChannel = MethodChannel(messenger, METHOD_CHANNEL)
@@ -176,11 +182,20 @@ class AudioVisualizerBridge(messenger: BinaryMessenger) :
             // quantization noise floor (peak <= 3.0) so silent intros and pauses
             // stay at 0.0 instead of flickering up to ~20%, and apply a gentle
             // power curve so quiet songs stay low while loud beats reach 1.0.
+            //
+            // Music carries far more energy in the bass than the treble (roughly
+            // -3 dB per octave), so without compensation the left-hand bars sit
+            // tall and the right-hand ones barely move. The tilt below lifts the
+            // upper bands back up (1x at the bass, ~3.5x at the top) so the
+            // spectrum reads balanced. Applied after the gate so it never
+            // amplifies noise into a signal.
             val noiseFloor = 3.0
             val normalized = if (peak <= noiseFloor) {
                 0.0
             } else {
-                (ln(peak / noiseFloor) / ln(128.0 / noiseFloor))
+                val position = band.toDouble() / (BAND_COUNT - 1)
+                val tilt = 1.0 + TREBLE_TILT * position.pow(1.2)
+                (ln(peak * tilt / noiseFloor) / ln(128.0 / noiseFloor))
                     .coerceIn(0.0, 1.0)
                     .pow(1.25)
             }

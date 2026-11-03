@@ -253,6 +253,16 @@ class SettingsRepository {
     );
   }
 
+  Future<void> setRhythmFullScreen(bool enabled) {
+    return _upsert(
+      SettingsCompanion.insert(
+        id: Settings.singletonId,
+        rhythmFullScreen: Value(enabled),
+      ),
+      onConflict: (_) => SettingsCompanion(rhythmFullScreen: Value(enabled)),
+    );
+  }
+
   /// Writes the whole [LibrarySourceFilter] at once. Its three parts are always
   /// changed together from the Library Sources screen, and each write kicks
   /// off a rescan — one write means one rescan.
@@ -320,6 +330,7 @@ class SettingsRepository {
       ),
       compactNowPlaying: Value(settings.compactNowPlaying),
       rhythmDifficulty: Value(settings.rhythmDifficulty.name),
+      rhythmFullScreen: Value(settings.rhythmFullScreen),
     );
     return _upsert(row, onConflict: (_) => row);
   }
@@ -383,6 +394,7 @@ class SettingsRepository {
       librarySourceFilter: _librarySourceFilterFrom(row),
       compactNowPlaying: row.compactNowPlaying,
       rhythmDifficulty: _difficultyFrom(row.rhythmDifficulty),
+      rhythmFullScreen: row.rhythmFullScreen,
     );
   }
 

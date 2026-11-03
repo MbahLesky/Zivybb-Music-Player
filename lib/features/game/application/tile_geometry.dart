@@ -33,6 +33,9 @@ class GameTile {
   final Duration sustain;
   final double level;
   final double strength;
+
+  /// Whether this tile requires a tap-and-hold rather than a single tap.
+  bool get isHoldTile => TileGeometry.isHoldTile(sustain);
 }
 
 /// Pure layout maths for the board, kept out of the painter so it can be
@@ -44,6 +47,12 @@ abstract final class TileGeometry {
   /// Shortest a tile may be drawn, so even a soft beat stays thumb-sized while
   /// reading clearly shorter than a loud beat.
   static const minimumLengthPx = 36.0;
+
+  /// Threshold for a tile to be classified as a hold (long) tile.
+  static const holdThreshold = Duration(milliseconds: 280);
+
+  /// Whether a beat with this [sustain] should be played as a tap-and-hold.
+  static bool isHoldTile(Duration sustain) => sustain >= holdThreshold;
 
   /// Where the tile's leading edge sits now. Equals [hitLineY] exactly at
   /// `hitMs`, above it before, below it after.

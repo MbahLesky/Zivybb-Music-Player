@@ -10,6 +10,26 @@ The 1.0.0 and 1.1.0 sections below are reconstructed from git history — the ve
 number was not maintained per-change before this policy existed, so they summarise a
 range of work rather than a single release.
 
+## 1.14.0 — 2026-11-03
+
+### Added
+- **Rhythm game full-screen mode option:**
+  Added `rhythmFullScreen` setting to `AppSettings` and database table `settings` (schema v20), toggleable in `SettingsScreen` (*Playback → Rhythm game full screen*). Displays Rhythm Mode across the entire display height with tiles falling from the screen top edge behind a transparent AppBar, or in half-screen mode showing the artwork panel.
+- **Tap-and-hold tiles for sustained / stressed beats:**
+  Sustained beats (`sustain >= 280ms`) now spawn hold tiles featuring an illuminated center track and cap. Players tap and hold the tile as it passes the hit line, earning continuous hold tick points (every 100ms) with a white-hot laser contact core, animated energy corona, electric sparks, and column beam illumination.
+- **Bottom playback transport controls in Rhythm Mode:**
+  Replaced the game seek bar with bottom transport controls (`skip_previous`, `play/pause`, `skip_next`) and song title/artist info at the base of `RhythmGameScreen`.
+
+### Fixed
+- **Visualizer frequency balance & 4-lane distribution:**
+  Applied a `TREBLE_TILT = 2.5` slope in `AudioVisualizerBridge.kt` and relative lane gate weights in `BeatDetector` and `VisualizerMath` so upper bands and lanes 1, 2, and 3 are not starved by bass dominance, giving balanced dynamic movement across all 4 visualizer bands and rhythm lanes.
+- **Main player seek bar dragging glitch:**
+  Fixed seek bar jumping/fighting while dragging back and forth on `NowPlayingScreen` by maintaining local dragging state and only committing playback seeks on touch release (`onChangeEnd`).
+- **Transparent AppBar with z-index falling tiles:**
+  Converted `RhythmGameScreen` to a transparent `AppBar` with `extendBodyBehindAppBar: true`, keeping back button, high-contrast score/combo pill, and difficulty badge visible while tiles cascade underneath from the top edge.
+- **Outro silence & beat-gating cutoff:**
+  Suppressed tile generation during quiet song outros and low-energy gaps so concluding songs clear the board naturally rather than generating phantom beats.
+
 ## 1.13.0 — 2026-11-03
 
 ### Added

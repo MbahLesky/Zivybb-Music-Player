@@ -336,6 +336,18 @@ class _PlaybackSection extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 8),
+        SwitchListTile(
+          secondary: const Icon(Icons.fullscreen),
+          title: const Text('Rhythm game full screen'),
+          subtitle: Text(
+            settings.rhythmFullScreen
+                ? 'Tiles use the whole screen'
+                : 'Artwork on top, tiles in the lower part',
+          ),
+          value: settings.rhythmFullScreen,
+          onChanged: controller.setRhythmFullScreen,
+        ),
+        const SizedBox(height: 8),
         ListTile(
           leading: const Icon(Icons.equalizer),
           title: const Text('Equalizer'),

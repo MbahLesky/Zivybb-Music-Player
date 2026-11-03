@@ -81,6 +81,11 @@ This document lists every screen in Version 1 of Zivybb, its purpose, key UI ele
 - **Key elements:** List of affected songs, "Scan for matches" action, manual re-link option, remove-from-library option.
 - **Navigates to:** Returns to Library.
 
+### 15. Rhythm Game Screen (Rhythm Mode)
+- **Purpose:** Interactive rhythm game transforming the music's live audio spectrum into falling beat tiles across 4 lanes.
+- **Key elements:** Transparent AppBar with live score, high-score, combo multiplier, and quick difficulty selector (`Easy`, `Medium`, `Hard`); interactive falling tiles that start from the top edge behind the transparent AppBar (in full-screen mode) or below the artwork panel (in half-screen mode); sustained tap-and-hold tiles with multi-touch tracking, white-hot laser contact core, animated electric corona, sparks, and column beam illumination; bottom playback transport controls (`skip_previous`, `play/pause`, `skip_next`) and song details.
+- **Navigates to:** Returns to Now Playing.
+
 ## Navigation Overview
 
 ```
