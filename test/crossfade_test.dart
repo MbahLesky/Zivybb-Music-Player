@@ -28,6 +28,10 @@ class _FakeAudioPlayer implements AudioPlayer {
   double volume = 1.0;
   @override
   double speed = 1.0;
+  @override
+  double pitch = 1.0;
+  @override
+  bool skipSilenceEnabled = false;
   Uri? loadedUri;
 
   @override
@@ -138,6 +142,16 @@ class _FakeAudioPlayer implements AudioPlayer {
   @override
   Future<void> setSpeed(double speed) async {
     this.speed = speed;
+  }
+
+  @override
+  Future<void> setPitch(double pitch) async {
+    this.pitch = pitch;
+  }
+
+  @override
+  Future<void> setSkipSilenceEnabled(bool enabled) async {
+    skipSilenceEnabled = enabled;
   }
 
   @override
@@ -545,6 +559,40 @@ void main() {
         await service.seekToNext();
 
         expect(players[2].loadedUri.toString(), contains('track_1.mp3'));
+      },
+    );
+
+    test(
+      'setPitch and setSkipSilenceEnabled propagate across gapless and crossfade players',
+      () async {
+        final players = <_FakeAudioPlayer>[];
+        _FakeAudioPlayer createPlayer() {
+          final p = _FakeAudioPlayer();
+          players.add(p);
+          return p;
+        }
+
+        final service = AudioPlayerService(
+          player: createPlayer(),
+          fadePlayerFactory: createPlayer,
+        );
+        addTearDown(service.dispose);
+
+        await service.setPitch(1.25);
+        await service.setSkipSilenceEnabled(true);
+        expect(players[0].pitch, 1.25);
+        expect(players[0].skipSilenceEnabled, isTrue);
+
+        await service.loadQueue([_song(0), _song(1)], initialIndex: 0);
+        await service.setCrossfadeSettings(
+          enabled: true,
+          duration: const Duration(seconds: 12),
+        );
+
+        expect(players[1].pitch, 1.25);
+        expect(players[1].skipSilenceEnabled, isTrue);
+        expect(players[2].pitch, 1.25);
+        expect(players[2].skipSilenceEnabled, isTrue);
       },
     );
   });

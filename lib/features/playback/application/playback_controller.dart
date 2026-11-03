@@ -35,6 +35,9 @@ class PlaybackState {
     this.previewModeEnabled = false,
     this.repeatMode = RepeatMode.off,
     this.speed = 1.0,
+    this.pitch = 1.0,
+    this.skipSilenceEnabled = false,
+    this.loudnessGainDb = 0.0,
     this.sourcePlaylistId,
   });
 
@@ -47,6 +50,9 @@ class PlaybackState {
   final bool previewModeEnabled;
   final RepeatMode repeatMode;
   final double speed;
+  final double pitch;
+  final bool skipSilenceEnabled;
+  final double loudnessGainDb;
 
   /// The playlist this queue was played from, if any — lets the Now Playing
   /// screen's "more" menu offer "Remove from playlist" only when it makes
@@ -74,6 +80,9 @@ class PlaybackState {
     bool? previewModeEnabled,
     RepeatMode? repeatMode,
     double? speed,
+    double? pitch,
+    bool? skipSilenceEnabled,
+    double? loudnessGainDb,
     Object? sourcePlaylistId = _unset,
   }) {
     return PlaybackState(
@@ -88,6 +97,9 @@ class PlaybackState {
       previewModeEnabled: previewModeEnabled ?? this.previewModeEnabled,
       repeatMode: repeatMode ?? this.repeatMode,
       speed: speed ?? this.speed,
+      pitch: pitch ?? this.pitch,
+      skipSilenceEnabled: skipSilenceEnabled ?? this.skipSilenceEnabled,
+      loudnessGainDb: loudnessGainDb ?? this.loudnessGainDb,
       sourcePlaylistId: identical(sourcePlaylistId, _unset)
           ? this.sourcePlaylistId
           : sourcePlaylistId as String?,
@@ -410,6 +422,22 @@ class PlaybackController extends Notifier<PlaybackState> {
     await _player.setSpeed(speed);
     state = state.copyWith(speed: speed);
     unawaited(saveSession());
+  }
+
+  Future<void> setPitch(double pitch) async {
+    await _player.setPitch(pitch);
+    state = state.copyWith(pitch: pitch);
+  }
+
+  Future<void> setSkipSilenceEnabled(bool enabled) async {
+    await _player.setSkipSilenceEnabled(enabled);
+    state = state.copyWith(skipSilenceEnabled: enabled);
+  }
+
+  Future<void> setLoudnessGainDb(double gainDb) async {
+    final clamped = gainDb.clamp(0.0, 15.0);
+    await _player.setLoudnessGainDb(clamped);
+    state = state.copyWith(loudnessGainDb: clamped);
   }
 
   /// Jumps straight to [index] in the queue (Queue screen "play now").

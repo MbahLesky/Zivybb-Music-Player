@@ -155,10 +155,14 @@ class AudioPlayerService {
   Duration _crossfadeDuration = const Duration(seconds: 15);
   RepeatMode _repeatMode = RepeatMode.off;
   double _speed = 1.0;
+  double _pitch = 1.0;
+  bool _skipSilenceEnabled = false;
+  double _loudnessGainDb = 0.0;
 
-  // -- Equalizer (attached to every underlying AudioPlayer so it applies
-  // no matter which engine/player is currently producing sound). --
+  // -- Equalizer & Loudness (attached to every underlying AudioPlayer so they
+  // apply no matter which engine/player is currently producing sound). --
   final List<AndroidEqualizer> _equalizers = [];
+  final List<AndroidLoudnessEnhancer> _loudnessEnhancers = [];
   List<double>? _lastEqualizerBandGains;
 
   // -- Public streams, fed by whichever engine/player is currently active.
@@ -226,13 +230,20 @@ class AudioPlayerService {
   AudioPlayer _createEqualizedPlayer() {
     if (!Platform.isAndroid) return AudioPlayer();
     final equalizer = AndroidEqualizer();
+    final loudnessEnhancer = AndroidLoudnessEnhancer();
     _equalizers.add(equalizer);
+    _loudnessEnhancers.add(loudnessEnhancer);
     final gains = _lastEqualizerBandGains;
     if (gains != null) {
       unawaited(_applyBandGainsTo(equalizer, gains));
     }
+    if (_loudnessGainDb > 0) {
+      unawaited(_applyLoudnessTo(loudnessEnhancer, _loudnessGainDb));
+    }
     return AudioPlayer(
-      audioPipeline: AudioPipeline(androidAudioEffects: [equalizer]),
+      audioPipeline: AudioPipeline(
+        androidAudioEffects: [equalizer, loudnessEnhancer],
+      ),
     );
   }
 
@@ -667,6 +678,45 @@ class AudioPlayerService {
     ]);
   }
 
+  /// Applies independent [pitch] (1.0 = normal) to whichever player(s) are
+  /// currently producing sound, and to any crossfade player created afterward.
+  Future<void> setPitch(double pitch) async {
+    _pitch = pitch;
+    await Future.wait([
+      _gaplessPlayer.setPitch(pitch),
+      if (_fadeA != null) _fadeA!.setPitch(pitch),
+      if (_fadeB != null) _fadeB!.setPitch(pitch),
+    ]);
+  }
+
+  /// Toggles automatic silence skipping across active and crossfade players.
+  Future<void> setSkipSilenceEnabled(bool enabled) async {
+    _skipSilenceEnabled = enabled;
+    await Future.wait([
+      _gaplessPlayer.setSkipSilenceEnabled(enabled),
+      if (_fadeA != null) _fadeA!.setSkipSilenceEnabled(enabled),
+      if (_fadeB != null) _fadeB!.setSkipSilenceEnabled(enabled),
+    ]);
+  }
+
+  /// Applies preamp loudness boost [gainDb] (0.0 to 15.0 dB) via
+  /// `AndroidLoudnessEnhancer` on Android.
+  Future<void> setLoudnessGainDb(double gainDb) async {
+    _loudnessGainDb = gainDb.clamp(0.0, 15.0);
+    await Future.wait([
+      for (final enhancer in _loudnessEnhancers)
+        _applyLoudnessTo(enhancer, _loudnessGainDb),
+    ]);
+  }
+
+  Future<void> _applyLoudnessTo(
+    AndroidLoudnessEnhancer enhancer,
+    double gainDb,
+  ) async {
+    await enhancer.setEnabled(gainDb > 0);
+    await enhancer.setTargetGain(gainDb);
+  }
+
   /// Configures the real overlapping crossfade (SRS F-1.4): when enabled,
   /// the outgoing and incoming tracks are both audible during the final
   /// [duration] seconds of the outgoing track, one fading down while the
@@ -720,6 +770,10 @@ class AudioPlayerService {
     if (_shuffleEnabled) await _gaplessPlayer.shuffle();
     await _gaplessPlayer.setLoopMode(_toLoopMode(_repeatMode));
     await _gaplessPlayer.setSpeed(_speed);
+    if (_pitch != 1.0) await _gaplessPlayer.setPitch(_pitch);
+    if (_skipSilenceEnabled) {
+      await _gaplessPlayer.setSkipSilenceEnabled(_skipSilenceEnabled);
+    }
     _bindGaplessForwarding();
     if (wasPlaying) await _gaplessPlayer.play();
     await _disposeFadePlayers();
@@ -750,6 +804,10 @@ class AudioPlayerService {
     if (_fadeA == null) {
       _fadeA = (_fadePlayerFactory ?? _createEqualizedPlayer)();
       unawaited(_fadeA!.setSpeed(_speed));
+      if (_pitch != 1.0) unawaited(_fadeA!.setPitch(_pitch));
+      if (_skipSilenceEnabled) {
+        unawaited(_fadeA!.setSkipSilenceEnabled(_skipSilenceEnabled));
+      }
       _fadeAErrorSubscription = _fadeA!.errorStream.listen(
         (e) => _onFadeError(true, e),
       );
@@ -757,6 +815,10 @@ class AudioPlayerService {
     if (_fadeB == null) {
       _fadeB = (_fadePlayerFactory ?? _createEqualizedPlayer)();
       unawaited(_fadeB!.setSpeed(_speed));
+      if (_pitch != 1.0) unawaited(_fadeB!.setPitch(_pitch));
+      if (_skipSilenceEnabled) {
+        unawaited(_fadeB!.setSkipSilenceEnabled(_skipSilenceEnabled));
+      }
       _fadeBErrorSubscription = _fadeB!.errorStream.listen(
         (e) => _onFadeError(false, e),
       );

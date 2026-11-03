@@ -40,6 +40,13 @@ import 'queue_screen.dart';
 import 'sleep_timer_sheet.dart';
 
 const _speedOptions = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+const _pitchPresets = <(String, double)>[
+  ('-6 st', 0.71),
+  ('-3 st', 0.84),
+  ('Normal (1.0x)', 1.0),
+  ('+3 st', 1.19),
+  ('+6 st', 1.41),
+];
 
 /// Full playback experience for the current track.
 ///
@@ -412,22 +419,9 @@ class NowPlayingScreen extends ConsumerWidget {
   void _showSpeedPicker(BuildContext context, WidgetRef ref, double current) {
     showModalBottomSheet<void>(
       context: context,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final speed in _speedOptions)
-              ListTile(
-                title: Text('${speed}x'),
-                trailing: speed == current ? const Icon(Icons.check) : null,
-                onTap: () {
-                  ref.read(playbackControllerProvider.notifier).setSpeed(speed);
-                  Navigator.of(context).pop();
-                },
-              ),
-          ],
-        ),
-      ),
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => const _SpeedAndPitchSheet(),
     );
   }
 
@@ -788,6 +782,117 @@ class _CrossfadeIndicator extends ConsumerWidget {
             style: Theme.of(context).textTheme.bodySmall,
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _SpeedAndPitchSheet extends ConsumerWidget {
+  const _SpeedAndPitchSheet();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (speed, pitch) = ref.watch(
+      playbackControllerProvider.select((s) => (s.speed, s.pitch)),
+    );
+    final controller = ref.read(playbackControllerProvider.notifier);
+    final theme = Theme.of(context);
+
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Speed & Pitch',
+                    style: theme.textTheme.titleLarge,
+                  ),
+                ),
+                if (speed != 1.0 || pitch != 1.0)
+                  TextButton(
+                    onPressed: () {
+                      controller.setSpeed(1.0);
+                      controller.setPitch(1.0);
+                    },
+                    child: const Text('Reset'),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text('Playback speed', style: theme.textTheme.titleSmall),
+                Text(
+                  '${speed.toStringAsFixed(2)}x',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: theme.colorScheme.primary,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final option in _speedOptions)
+                  ChoiceChip(
+                    label: Text('${option}x'),
+                    selected: (speed - option).abs() < 0.01,
+                    onSelected: (_) => controller.setSpeed(option),
+                  ),
+              ],
+            ),
+            Slider(
+              min: 0.5,
+              max: 2.0,
+              divisions: 30,
+              value: speed.clamp(0.5, 2.0),
+              label: '${speed.toStringAsFixed(2)}x',
+              onChanged: controller.setSpeed,
+            ),
+            const Divider(height: 24),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text('Pitch', style: theme.textTheme.titleSmall),
+                Text(
+                  '${pitch.toStringAsFixed(2)}x',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: theme.colorScheme.primary,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final (label, value) in _pitchPresets)
+                  ChoiceChip(
+                    label: Text(label),
+                    selected: (pitch - value).abs() < 0.02,
+                    onSelected: (_) => controller.setPitch(value),
+                  ),
+              ],
+            ),
+            Slider(
+              min: 0.5,
+              max: 2.0,
+              divisions: 30,
+              value: pitch.clamp(0.5, 2.0),
+              label: '${pitch.toStringAsFixed(2)}x',
+              onChanged: controller.setPitch,
+            ),
+          ],
+        ),
       ),
     );
   }

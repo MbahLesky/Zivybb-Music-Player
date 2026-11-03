@@ -10,6 +10,16 @@ The 1.0.0 and 1.1.0 sections below are reconstructed from git history — the ve
 number was not maintained per-change before this policy existed, so they summarise a
 range of work rather than a single release.
 
+## 1.8.0 — 2026-11-03
+
+### Added
+- **Audio effects expansion: independent pitch control, skip-silence toggle, and preamp loudness boost.**
+  Added `setPitch`, `setSkipSilenceEnabled`, and `setLoudnessGainDb` (backed by
+  `AndroidLoudnessEnhancer`) to `AudioPlayerService` and `PlaybackController`. Upgraded Now
+  Playing's speed picker into a unified *Speed & Pitch* sheet with semitone presets and fine
+  sliders, and added an *Audio Effects* card on `EqualizerScreen` with a `0` to `+15 dB` preamp
+  loudness boost slider and *Skip silence* toggle.
+
 ## 1.7.0 — 2026-11-03
 
 ### Added

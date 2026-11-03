@@ -6,6 +6,7 @@ import '../../../data/repositories/equalizer_preset_repository.dart';
 import '../../../shared/widgets/glass_card.dart';
 import '../../../shared/widgets/gradient_app_bar.dart';
 import '../../../shared/widgets/mini_player.dart';
+import '../../playback/application/playback_controller.dart';
 import '../application/equalizer_controller.dart';
 import '../application/settings_controller.dart';
 
@@ -118,6 +119,8 @@ class _EqualizerScreenState extends ConsumerState<EqualizerScreen> {
                   ],
                 ),
               ),
+              const SizedBox(height: 16),
+              const _AudioEffectsCard(),
               const SizedBox(height: 16),
               GlassCard(
                 padding: EdgeInsets.zero,
@@ -254,4 +257,99 @@ class _BandSliders extends StatelessWidget {
 
   String _signed(double gain) =>
       '${gain > 0 ? '+' : ''}${gain.toStringAsFixed(0)}';
+}
+
+class _AudioEffectsCard extends ConsumerWidget {
+  const _AudioEffectsCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (loudnessGainDb, skipSilenceEnabled) = ref.watch(
+      playbackControllerProvider.select(
+        (s) => (s.loudnessGainDb, s.skipSilenceEnabled),
+      ),
+    );
+    final playbackController = ref.read(playbackControllerProvider.notifier);
+    final scheme = Theme.of(context).colorScheme;
+
+    return GlassCard(
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Audio Effects',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                if (loudnessGainDb > 0)
+                  TextButton(
+                    onPressed: () => playbackController.setLoudnessGainDb(0),
+                    child: const Text('Reset boost'),
+                  ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                const Icon(Icons.volume_up_outlined, size: 20),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Loudness boost (Preamp)',
+                            style: Theme.of(context).textTheme.bodyMedium,
+                          ),
+                          Text(
+                            '+${loudnessGainDb.toStringAsFixed(1)} dB',
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: loudnessGainDb > 0
+                                      ? scheme.primary
+                                      : scheme.onSurfaceVariant,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                          ),
+                        ],
+                      ),
+                      Slider(
+                        min: 0,
+                        max: 15,
+                        divisions: 30,
+                        label: '+${loudnessGainDb.toStringAsFixed(1)} dB',
+                        value: loudnessGainDb.clamp(0.0, 15.0),
+                        onChanged: playbackController.setLoudnessGainDb,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          SwitchListTile(
+            secondary: const Icon(Icons.fast_forward_outlined),
+            title: const Text('Skip silence'),
+            subtitle: const Text(
+              'Automatically fast-forward through silent passages in tracks',
+            ),
+            value: skipSilenceEnabled,
+            onChanged: playbackController.setSkipSilenceEnabled,
+          ),
+        ],
+      ),
+    );
+  }
 }
