@@ -10,6 +10,16 @@ The 1.0.0 and 1.1.0 sections below are reconstructed from git history — the ve
 number was not maintained per-change before this policy existed, so they summarise a
 range of work rather than a single release.
 
+## 1.5.8 — 2026-11-03
+
+### Fixed
+- **System media notification and lock screen progress bar desyncing on seek, speed changes, and tag edits.**
+  `ZivybbAudioHandler` previously omitted `speed` from `playbackState`, ignored discontinuous
+  position jumps from in-app seeks, and did not update `mediaItem` when a song's tags were
+  edited in `TagEditorScreen`. `ZivybbAudioHandler` now broadcasts `state.speed`, re-broadcasts
+  `updatePosition` on seek jumps, and updates `mediaItem` whenever the active song's metadata
+  changes in SQLite.
+
 ## 1.5.7 — 2026-11-03
 
 ### Fixed

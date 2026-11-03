@@ -34,12 +34,14 @@ class ZivybbAudioHandler extends BaseAudioHandler
 
   final Ref _ref;
 
-  /// Whether the current song is liked. Tracked separately from
-  /// [playback.PlaybackState] because its `queue` holds [Song] snapshots
-  /// taken when the queue was loaded — liking a song from anywhere in the
-  /// app updates the database, not those snapshots.
+  /// Whether the current song is liked, plus its latest database snapshot.
+  /// Tracked separately from [playback.PlaybackState] because its `queue`
+  /// holds [Song] snapshots taken when the queue was loaded — liking a song
+  /// or editing its tags from anywhere in the app updates the database, not
+  /// those snapshots.
   bool _isLiked = false;
   String? _likedSongId;
+  Song? _liveSong;
   StreamSubscription<Song?>? _likedSubscription;
 
   void _sync(playback.PlaybackState? previous, playback.PlaybackState next) {
@@ -48,8 +50,18 @@ class ZivybbAudioHandler extends BaseAudioHandler
     }
 
     final song = next.currentSong;
-    if (song != null && previous?.currentSong != song) {
-      mediaItem.add(_toMediaItem(song));
+    if (song == null) {
+      if (previous?.currentSong != null) {
+        mediaItem.add(null);
+      }
+    } else if (previous?.currentSong != song ||
+        previous?.duration != next.duration) {
+      if (_liveSong?.id != song.id) {
+        _liveSong = song;
+      }
+      mediaItem.add(
+        _toMediaItem(_liveSong ?? song, resolvedDuration: next.duration),
+      );
     }
     _watchLikedState(song?.id);
 
@@ -57,26 +69,37 @@ class ZivybbAudioHandler extends BaseAudioHandler
     // fresh broadcast — the system extrapolates position from the last
     // reported `updatePosition` + playing/speed, per audio_service's own
     // guidance. Only push when something the notification actually
-    // displays has changed.
+    // displays has changed (including playback speed or discontinuous
+    // position jumps from in-app seeks).
     //
     // The current song is part of that test, not just the index: restoring a
     // saved session loads a track at index 0 while paused, so neither
     // `isPlaying` nor `currentIndex` moves, and without this the handler
     // stayed at `AudioProcessingState.idle` — which audio_service reads as
     // "nothing to show" — until the user pressed play.
+    final sameSong =
+        previous != null &&
+        previous.currentIndex == next.currentIndex &&
+        previous.currentSong?.id == next.currentSong?.id;
+    final positionJumped =
+        sameSong &&
+        (next.position - previous.position).abs() > const Duration(seconds: 2);
+
     final shouldBroadcast =
         previous == null ||
         previous.isPlaying != next.isPlaying ||
+        previous.speed != next.speed ||
         previous.currentIndex != next.currentIndex ||
-        previous.currentSong != next.currentSong;
+        previous.currentSong != next.currentSong ||
+        positionJumped;
     if (!shouldBroadcast) return;
 
     _broadcast(next);
   }
 
-  /// Re-points the liked-state subscription at [songId], so the heart in the
-  /// notification tracks likes made anywhere in the app (or from the
-  /// notification itself).
+  /// Re-points the live song subscription at [songId], so the heart and
+  /// metadata in the notification track likes and tag edits made anywhere in
+  /// the app (or from the notification itself).
   void _watchLikedState(String? songId) {
     if (songId == _likedSongId) return;
     _likedSongId = songId;
@@ -85,12 +108,31 @@ class ZivybbAudioHandler extends BaseAudioHandler
 
     if (songId == null) {
       _isLiked = false;
+      _liveSong = null;
       return;
     }
     _likedSubscription = _ref
         .read(songRepositoryProvider)
         .watchSong(songId)
         .listen((song) {
+          if (song != null) {
+            final metadataChanged =
+                _liveSong == null ||
+                song.title != _liveSong!.title ||
+                song.artist != _liveSong!.artist ||
+                song.album != _liveSong!.album ||
+                song.duration != _liveSong!.duration;
+            _liveSong = song;
+            if (metadataChanged) {
+              final currentDuration = _ref
+                  .read(playback.playbackControllerProvider)
+                  .duration;
+              mediaItem.add(
+                _toMediaItem(song, resolvedDuration: currentDuration),
+              );
+            }
+          }
+
           final isLiked = song?.isLiked ?? false;
           if (isLiked == _isLiked) return;
           _isLiked = isLiked;
@@ -123,18 +165,23 @@ class ZivybbAudioHandler extends BaseAudioHandler
             : AudioProcessingState.ready,
         playing: state.isPlaying,
         updatePosition: state.position,
+        speed: state.speed,
         queueIndex: state.currentIndex,
       ),
     );
   }
 
-  MediaItem _toMediaItem(Song song) {
+  MediaItem _toMediaItem(Song song, {Duration? resolvedDuration}) {
+    final duration =
+        (resolvedDuration != null && resolvedDuration > Duration.zero)
+        ? resolvedDuration
+        : song.duration;
     return MediaItem(
       id: song.id,
       title: song.title,
       artist: song.artist,
       album: song.album,
-      duration: song.duration,
+      duration: duration,
     );
   }
 
@@ -154,7 +201,17 @@ class ZivybbAudioHandler extends BaseAudioHandler
   Future<void> skipToPrevious() => _controller.previous();
 
   @override
-  Future<void> seek(Duration position) => _controller.seek(position);
+  Future<void> seek(Duration position) async {
+    await _controller.seek(position);
+    _broadcast(
+      _ref
+          .read(playback.playbackControllerProvider)
+          .copyWith(position: position),
+    );
+  }
+
+  @override
+  Future<void> setSpeed(double speed) => _controller.setSpeed(speed);
 
   @override
   Future<void> customAction(String name, [Map<String, dynamic>? extras]) async {

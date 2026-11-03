@@ -75,4 +75,23 @@ void main() {
       expect(container.read(appThemeStyleProvider), AppThemeStyle.midnight);
     },
   );
+
+  test('selected AppThemeStyle persists in SQLite settings across reads', () async {
+    final database = AppDatabase.connect(NativeDatabase.memory());
+    addTearDown(database.close);
+    final repo = SettingsRepository(database: database);
+
+    expect((await repo.currentSettings()).themeStyleName, 'aurora');
+
+    await repo.setThemeStyleName(AppThemeStyle.midnight.name);
+    expect((await repo.currentSettings()).themeStyleName, 'midnight');
+
+    final container = ProviderContainer(
+      overrides: [appDatabaseProvider.overrideWithValue(database)],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(settingsStreamProvider.future);
+    expect(container.read(appThemeStyleProvider), AppThemeStyle.midnight);
+  });
 }
