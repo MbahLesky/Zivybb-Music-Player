@@ -302,8 +302,8 @@ class PlaybackController extends Notifier<PlaybackState> {
   /// Jumps to [index] in the current queue (Queue screen tap-to-play).
   Future<void> skipToIndex(int index) async {
     if (index < 0 || index >= state.queue.length) return;
-    await _player.skipToIndex(index);
     state = state.copyWith(currentIndex: index);
+    await _player.skipToIndex(index);
   }
 
   Future<void> togglePlayPause() => state.isPlaying ? pause() : play();

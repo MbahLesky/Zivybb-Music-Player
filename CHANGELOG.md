@@ -10,6 +10,21 @@ The 1.0.0 and 1.1.0 sections below are reconstructed from git history — the ve
 number was not maintained per-change before this policy existed, so they summarise a
 range of work rather than a single release.
 
+## 1.5.3 — 2026-11-03
+
+### Fixed
+- **Crossfade preload errors cutting off the current song or failing to skip broken tracks.**
+  - When preloading the incoming track during a crossfade ramp failed (`_beginCrossfadeRamp`),
+    `AudioPlayerService` previously called `seekToNext()` while `_orderPos` still pointed at
+    the outgoing song, cutting off the playing song and attempting to load the same broken
+    file again. It now keeps the active track playing, reports the failed index once, advances
+    `_orderPos` past the broken track, and immediately preloads the next track in the queue.
+  - When a manual skip or completion swap (`_hardSwapTo`) encountered an unplayable track,
+    `standby.setAudioSource` threw before `_orderPos` and `_currentIndex` updated and while
+    `_standbyIndex` was `null`, swallowing the error or leaving the queue stuck. `_hardSwapTo`
+    now updates `_orderPos` and `_currentIndex`, reports the failed track to
+    `playbackErrorIndexStream`, and skips forward within the consecutive error retry budget.
+
 ## 1.5.2 — 2026-11-03
 
 ### Changed

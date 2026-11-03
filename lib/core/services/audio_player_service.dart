@@ -104,7 +104,10 @@ bool shouldAdvanceOnCompletion({
 /// Both engines feed the same public broadcast streams, so
 /// [PlaybackController] and the UI never need to know which is active.
 class AudioPlayerService {
-  AudioPlayerService({AudioPlayer? player}) {
+  AudioPlayerService({
+    AudioPlayer? player,
+    AudioPlayer Function()? fadePlayerFactory,
+  }) : _fadePlayerFactory = fadePlayerFactory {
     _gaplessPlayer = player ?? _createEqualizedPlayer();
     _gaplessErrorSubscription = _gaplessPlayer.errorStream.listen(
       _onGaplessError,
@@ -117,6 +120,7 @@ class AudioPlayerService {
   late final StreamSubscription<PlayerException> _gaplessErrorSubscription;
 
   // -- Crossfade engine (lazily created only while crossfade is on) ---
+  final AudioPlayer Function()? _fadePlayerFactory;
   AudioPlayer? _fadeA;
   AudioPlayer? _fadeB;
   StreamSubscription<PlayerException>? _fadeAErrorSubscription;
@@ -127,6 +131,7 @@ class AudioPlayerService {
   /// Tracks skipped back-to-back because they failed, reset as soon as
   /// anything actually plays. Bounds the error-skip recursion below.
   int _consecutiveErrorSkips = 0;
+  bool _errorSkipsResetForCurrentTrack = false;
   Timer? _fadeRampTimer;
 
   /// Index (into [_queue]) loaded into the current standby fade player, or
@@ -255,7 +260,12 @@ class AudioPlayerService {
       }
       unawaited(seekToNext().catchError((Object _) {}));
     } else if (_fadeRampInProgress) {
+      final failedNext = _standbyIndex;
       _cancelRamp();
+      if (failedNext != null) {
+        _orderPos = _order.indexOf(failedNext);
+        _consecutiveErrorSkips++;
+      }
     }
   }
 
@@ -271,7 +281,11 @@ class AudioPlayerService {
   void _bindGaplessForwarding() {
     _cancelForwarding();
     _fwdPosition = _gaplessPlayer.positionStream.listen((position) {
-      if (position > const Duration(seconds: 1)) _consecutiveErrorSkips = 0;
+      if (position > const Duration(seconds: 1) &&
+          !_errorSkipsResetForCurrentTrack) {
+        _consecutiveErrorSkips = 0;
+        _errorSkipsResetForCurrentTrack = true;
+      }
       _positionController.add(position);
     });
     _fwdDuration = _gaplessPlayer.durationStream.listen(
@@ -285,7 +299,10 @@ class AudioPlayerService {
       // and in gapless mode just_audio, not this class, advances the track.
       // It also lets a live switch to the crossfade engine resume from the
       // track actually playing rather than the one the queue was loaded at.
-      if (index != null) _currentIndex = index;
+      if (index != null) {
+        if (index != _currentIndex) _errorSkipsResetForCurrentTrack = false;
+        _currentIndex = index;
+      }
       _currentIndexController.add(index);
     });
     _fwdProcessingState = _gaplessPlayer.playerStateStream
@@ -303,8 +320,13 @@ class AudioPlayerService {
     _fwdPosition = active.positionStream.listen((position) {
       // Proof that a track is really playing, which is what makes the
       // error-skip budget above a run of *consecutive* failures rather than a
-      // lifetime total.
-      if (position > const Duration(seconds: 1)) _consecutiveErrorSkips = 0;
+      // lifetime total. Guarded by [_errorSkipsResetForCurrentTrack] so an
+      // outgoing track already past 1s doesn't wipe out preload error counts.
+      if (position > const Duration(seconds: 1) &&
+          !_errorSkipsResetForCurrentTrack) {
+        _consecutiveErrorSkips = 0;
+        _errorSkipsResetForCurrentTrack = true;
+      }
       _positionController.add(position);
       _maybeStartCrossfadeRamp(position, active.duration);
     });
@@ -329,6 +351,8 @@ class AudioPlayerService {
   Future<void> loadQueue(List<Song> queue, {int initialIndex = 0}) async {
     _queue = queue;
     _currentIndex = initialIndex;
+    _consecutiveErrorSkips = 0;
+    _errorSkipsResetForCurrentTrack = false;
     _rebuildOrder();
     if (_crossfadeEnabled) {
       await _startCrossfadeEngineAt(initialIndex, position: Duration.zero);
@@ -363,7 +387,6 @@ class AudioPlayerService {
   Future<void> jumpTo(int index) async {
     if (_crossfadeEnabled) {
       await _hardSwapTo(index);
-      _orderPos = _order.indexOf(index);
     } else {
       await _gaplessPlayer.seek(Duration.zero, index: index);
     }
@@ -463,8 +486,7 @@ class AudioPlayerService {
       if (_repeatMode != RepeatMode.all || _order.isEmpty) return;
       nextPos = 0;
     }
-    await _hardSwapTo(_order[nextPos]);
-    _orderPos = nextPos;
+    await _hardSwapTo(_order[nextPos], orderPos: nextPos);
   }
 
   Future<void> seekToPrevious() async {
@@ -477,8 +499,7 @@ class AudioPlayerService {
       if (_repeatMode != RepeatMode.all || _order.isEmpty) return;
       prevPos = _order.length - 1;
     }
-    await _hardSwapTo(_order[prevPos]);
-    _orderPos = prevPos;
+    await _hardSwapTo(_order[prevPos], orderPos: prevPos);
   }
 
   Future<void> seek(Duration position) async {
@@ -496,7 +517,6 @@ class AudioPlayerService {
     if (index < 0 || index >= _queue.length) return;
     if (_crossfadeEnabled) {
       await _hardSwapTo(index);
-      _orderPos = _order.indexOf(index);
     } else {
       await _gaplessPlayer.seek(Duration.zero, index: index);
     }
@@ -629,6 +649,8 @@ class AudioPlayerService {
     _fadeRampTimer?.cancel();
     _fadeRampInProgress = false;
     _fadeActiveIsA = true;
+    _currentIndex = index;
+    _errorSkipsResetForCurrentTrack = false;
     _standbyIndex = null;
     await _fadeB!.pause();
     await _fadeB!.setVolume(1);
@@ -642,14 +664,14 @@ class AudioPlayerService {
 
   void _ensureFadePlayers() {
     if (_fadeA == null) {
-      _fadeA = _createEqualizedPlayer();
+      _fadeA = (_fadePlayerFactory ?? _createEqualizedPlayer)();
       unawaited(_fadeA!.setSpeed(_speed));
       _fadeAErrorSubscription = _fadeA!.errorStream.listen(
         (e) => _onFadeError(true, e),
       );
     }
     if (_fadeB == null) {
-      _fadeB = _createEqualizedPlayer();
+      _fadeB = (_fadePlayerFactory ?? _createEqualizedPlayer)();
       unawaited(_fadeB!.setSpeed(_speed));
       _fadeBErrorSubscription = _fadeB!.errorStream.listen(
         (e) => _onFadeError(false, e),
@@ -674,6 +696,7 @@ class AudioPlayerService {
 
   void _maybeStartCrossfadeRamp(Duration position, Duration? duration) {
     if (_fadeRampInProgress) return;
+    if (!shouldKeepSkippingAfterError(_consecutiveErrorSkips)) return;
     if (duration == null || duration <= Duration.zero) return;
     final nextIndex = _peekNextIndex();
     if (nextIndex == null) return;
@@ -706,18 +729,14 @@ class AudioPlayerService {
     final nextIndex = _peekNextIndex();
     // Genuinely the end of the queue: stopping is correct.
     if (nextIndex == null) return;
-    unawaited(() async {
-      await _hardSwapTo(nextIndex);
-      _orderPos = _order.indexOf(nextIndex);
-      await _activeFadePlayer?.play();
-    }());
+    unawaited(_hardSwapTo(nextIndex, playWhenReady: true));
   }
 
   Future<void> _beginCrossfadeRamp(int nextIndex, Duration fade) async {
     _fadeRampInProgress = true;
     final active = _activeFadePlayer!;
     final standby = _standbyFadePlayer!;
-    _standbyIndex = nextIndex;
+    _standbyIndex = null;
 
     // Loading the next file is the one step here that can fail outright — a
     // file deleted or unplugged since the scan, or a codec the device won't
@@ -729,14 +748,33 @@ class AudioPlayerService {
       await standby.setAudioSource(
         AudioSource.uri(Uri.file(_queue[nextIndex].filePath)),
       );
+      _standbyIndex = nextIndex;
       await standby.seek(Duration.zero);
       await standby.setVolume(0);
       unawaited(standby.play());
     } catch (_) {
       _cancelRamp();
       _errorIndexController.add(nextIndex);
-      // Skip past the track that wouldn't load rather than stopping on it.
-      unawaited(seekToNext());
+      // Advance `_orderPos` past the broken track while keeping the current
+      // song playing, then immediately try preloading the following track in
+      // the queue so the crossfade still happens without cutting off the
+      // active song or retrying the same broken index.
+      _orderPos = _order.indexOf(nextIndex);
+      _consecutiveErrorSkips++;
+      if (shouldKeepSkippingAfterError(_consecutiveErrorSkips)) {
+        final replacementIndex = _peekNextIndex();
+        if (replacementIndex != null && replacementIndex != nextIndex) {
+          final duration = active.duration;
+          final nextFade = duration != null && duration > Duration.zero
+              ? crossfadeBetween(
+                  _crossfadeDuration,
+                  duration,
+                  _queue[replacementIndex].duration,
+                )
+              : fade;
+          await _beginCrossfadeRamp(replacementIndex, nextFade);
+        }
+      }
       return;
     }
 
@@ -761,6 +799,7 @@ class AudioPlayerService {
     final oldActive = _activeFadePlayer!;
     _fadeActiveIsA = !_fadeActiveIsA;
     _currentIndex = nextIndex;
+    _errorSkipsResetForCurrentTrack = false;
     // Not simply `_orderPos++`: repeat-one fades into the same index (order
     // position doesn't move) and repeat-all can wrap back to `_order[0]`, so
     // the new position has to be looked up rather than assumed to be next.
@@ -790,25 +829,58 @@ class AudioPlayerService {
 
   /// Immediately swaps to [index] (manual skip) — no fade, unlike the
   /// automatic end-of-track crossfade.
-  Future<void> _hardSwapTo(int index) async {
+  Future<void> _hardSwapTo(
+    int index, {
+    int? orderPos,
+    bool? playWhenReady,
+  }) async {
     if (_fadeRampInProgress) _cancelRamp();
     final oldActive = _activeFadePlayer!;
     final standby = _standbyFadePlayer!;
-    final wasPlaying = oldActive.playing;
-    await standby.setVolume(1);
-    await standby.setAudioSource(
-      AudioSource.uri(Uri.file(_queue[index].filePath)),
-    );
-    await standby.seek(Duration.zero);
-    if (wasPlaying) unawaited(standby.play());
+    final shouldPlay = playWhenReady ?? oldActive.playing;
+    _currentIndex = index;
+    _orderPos = orderPos ?? _order.indexOf(index);
     await oldActive.pause();
+    try {
+      await standby.setVolume(1);
+      await standby.setAudioSource(
+        AudioSource.uri(Uri.file(_queue[index].filePath)),
+      );
+      await standby.seek(Duration.zero);
+    } catch (_) {
+      _errorIndexController.add(index);
+      _consecutiveErrorSkips++;
+      if (!shouldKeepSkippingAfterError(_consecutiveErrorSkips)) {
+        _currentIndexController.add(_currentIndex);
+        return;
+      }
+      await _skipToNextAfterError(playWhenReady: shouldPlay);
+      return;
+    }
+    _errorSkipsResetForCurrentTrack = false;
+    if (shouldPlay) unawaited(standby.play());
     await oldActive.setVolume(1);
     await oldActive.seek(Duration.zero);
     _fadeActiveIsA = !_fadeActiveIsA;
-    _currentIndex = index;
     _standbyIndex = null;
     _bindCrossfadeActiveForwarding();
     _currentIndexController.add(_currentIndex);
+  }
+
+  Future<void> _skipToNextAfterError({required bool playWhenReady}) async {
+    var nextPos = _orderPos + 1;
+    if (nextPos >= _order.length) {
+      if (_repeatMode != RepeatMode.all || _order.isEmpty) {
+        _currentIndexController.add(_currentIndex);
+        return;
+      }
+      nextPos = 0;
+    }
+    await _hardSwapTo(
+      _order[nextPos],
+      orderPos: nextPos,
+      playWhenReady: playWhenReady,
+    );
   }
 
   /// Whether a real equalizer is available (Android only — SRS 2.3).
