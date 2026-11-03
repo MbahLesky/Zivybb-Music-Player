@@ -10,6 +10,15 @@ The 1.0.0 and 1.1.0 sections below are reconstructed from git history — the ve
 number was not maintained per-change before this policy existed, so they summarise a
 range of work rather than a single release.
 
+## 1.5.11 — 2026-11-03
+
+### Fixed
+- **Filter badge count on `FolderSongsScreen` counting an ignored device-folder filter.**
+  `LibraryViewButton` previously displayed `view.activeFilterCount` directly even when
+  `showFolderFilter` was `false`, showing a non-zero filter badge for a `deviceFolder` filter
+  that `FolderSongsScreen` ignores and hides from its filter sheet. `LibraryViewButton` now
+  excludes `deviceFolder` from the badge count when `showFolderFilter` is `false`.
+
 ## 1.5.10 — 2026-11-03
 
 ### Fixed

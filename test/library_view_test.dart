@@ -474,5 +474,52 @@ void main() {
         expect(tester.widget<TextField>(field2).controller?.text, isEmpty);
       },
     );
+
+    testWidgets(
+      'LibraryViewButton excludes deviceFolder from badge count when showFolderFilter is false',
+      (tester) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              libraryViewProvider.overrideWith(
+                (ref) => const LibraryView(deviceFolder: '/music/Rock'),
+              ),
+            ],
+            child: const MaterialApp(
+              home: Scaffold(
+                body: Column(
+                  children: [
+                    LibraryViewButton(
+                      key: ValueKey('with-folder'),
+                      showFolderFilter: true,
+                    ),
+                    LibraryViewButton(
+                      key: ValueKey('without-folder'),
+                      showFolderFilter: false,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final withFolderBadge = tester.widget<Badge>(
+          find.descendant(
+            of: find.byKey(const ValueKey('with-folder')),
+            matching: find.byType(Badge),
+          ),
+        );
+        final withoutFolderBadge = tester.widget<Badge>(
+          find.descendant(
+            of: find.byKey(const ValueKey('without-folder')),
+            matching: find.byType(Badge),
+          ),
+        );
+
+        expect(withFolderBadge.isLabelVisible, isTrue);
+        expect(withoutFolderBadge.isLabelVisible, isFalse);
+      },
+    );
   });
 }

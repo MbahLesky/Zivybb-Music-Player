@@ -20,7 +20,7 @@ This document tracks all active, upcoming, and completed tasks for Zivybb. Every
 | 7 | System Notification: Sync lock screen progress on seek, speed & tag edits | [Completed] | Bug Fix (Medium) | `1.5.8+17` | Updated `ZivybbAudioHandler` to broadcast `speed`, re-sync `updatePosition` on seek jumps, and push live `MediaItem` updates when song tags change in SQLite. Added regression test in `test/audio_handler_test.dart`. |
 | 8 | Missing Files: Pass `includeVideos` & deduplicate on `relink` | [Completed] | Bug Fix (Medium) | `1.5.9+18` | Forwarded `includeVideos` in `MissingFileService.autoRelinkAll` and merged/removed duplicate `filePath` rows in `SongRepository.relink`. Added regression tests in `test/missing_files_test.dart`. |
 | 9 | Library Search: Sync shared search box across screens | [Completed] | Bug Fix (Low) | `1.5.10+19` | Synchronized `_LibraryViewControlsState._controller` with `librarySearchQueryProvider` on rebuilds. Added widget regression test in `test/library_view_test.dart`. |
-| 10 | Folder Songs: Exclude ignored folder filter from badge count | [Pending] | Bug Fix (Low) | — | Ignore `deviceFolder` in `LibraryViewButton` badge count when `showFolderFilter` is `false`. |
+| 10 | Folder Songs: Exclude ignored folder filter from badge count | [Completed] | Bug Fix (Low) | `1.5.11+20` | Excluded `deviceFolder` from `LibraryViewButton` badge count when `showFolderFilter` is `false`. Added widget regression test in `test/library_view_test.dart`. |
 | 11 | Song Discovery: Fix empty library message & artist discovery ordering | [Pending] | Bug Fix (Low) | — | Distinguish empty library vs. no picks and prioritize lesser-played tracks from known artists. |
 
 ---

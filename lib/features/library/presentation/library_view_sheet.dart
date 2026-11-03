@@ -354,7 +354,10 @@ class LibraryViewButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final view = ref.watch(libraryViewProvider);
-    final count = view.activeFilterCount;
+    final effectiveView = showFolderFilter
+        ? view
+        : view.copyWith(deviceFolder: null);
+    final count = effectiveView.activeFilterCount;
     final scheme = Theme.of(context).colorScheme;
 
     return IconButton(
