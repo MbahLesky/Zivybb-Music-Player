@@ -10,6 +10,17 @@ The 1.0.0 and 1.1.0 sections below are reconstructed from git history — the ve
 number was not maintained per-change before this policy existed, so they summarise a
 range of work rather than a single release.
 
+## 1.5.5 — 2026-11-03
+
+### Fixed
+- **Deleted or removed songs remaining in the active playback queue.**
+  Removing a song from the library or deleting it from the device previously left it in
+  `PlaybackState.queue` and the underlying player, and deleting from `NowPlayingScreen` called
+  `next()` without removing the track from the queue. Added `PlaybackController.removeSongById`
+  and wired it into `confirmAndRemoveFromLibrary`, `confirmAndDeleteFromDevice`, and
+  `MissingFilesScreen`, automatically adjusting `currentIndex` or stopping playback when the
+  queue becomes empty.
+
 ## 1.5.4 — 2026-11-03
 
 ### Fixed

@@ -6,6 +6,7 @@ import '../../../data/repositories/song_repository.dart';
 import '../../../shared/widgets/app_bar_icon_action.dart';
 import '../../../shared/widgets/gradient_app_bar.dart';
 import '../../../shared/widgets/mini_player.dart';
+import '../../playback/application/playback_controller.dart';
 
 /// Surfaces songs whose files could not be found, with the option to
 /// auto-detect relocated files or drop them from the library
@@ -76,9 +77,14 @@ class _MissingFilesScreenState extends ConsumerState<MissingFilesScreen> {
                 trailing: IconButton(
                   icon: const Icon(Icons.delete_outline),
                   tooltip: 'Remove from library',
-                  onPressed: () => ref
-                      .read(songRepositoryProvider)
-                      .deleteFromLibrary(song.id),
+                  onPressed: () async {
+                    await ref
+                        .read(songRepositoryProvider)
+                        .deleteFromLibrary(song.id);
+                    await ref
+                        .read(playbackControllerProvider.notifier)
+                        .removeSongById(song.id);
+                  },
                 ),
               );
             },

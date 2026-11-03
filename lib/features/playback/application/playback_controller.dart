@@ -66,7 +66,7 @@ class PlaybackState {
   /// leave it untouched.
   PlaybackState copyWith({
     List<Song>? queue,
-    int? currentIndex,
+    Object? currentIndex = _unset,
     bool? isPlaying,
     Duration? position,
     Duration? duration,
@@ -78,7 +78,9 @@ class PlaybackState {
   }) {
     return PlaybackState(
       queue: queue ?? this.queue,
-      currentIndex: currentIndex ?? this.currentIndex,
+      currentIndex: identical(currentIndex, _unset)
+          ? this.currentIndex
+          : currentIndex as int?,
       isPlaying: isPlaying ?? this.isPlaying,
       position: position ?? this.position,
       duration: duration ?? this.duration,
@@ -129,6 +131,13 @@ class PlaybackController extends Notifier<PlaybackState> {
           if (song != null) {
             ref.read(songRepositoryProvider).recordPlayed(song.id);
           }
+        } else if (state.queue.isEmpty) {
+          state = state.copyWith(
+            currentIndex: null,
+            isPlaying: false,
+            position: Duration.zero,
+            duration: Duration.zero,
+          );
         }
       }),
       _player.playbackErrorIndexStream.listen(_onPlaybackError),
@@ -391,9 +400,41 @@ class PlaybackController extends Notifier<PlaybackState> {
     if (index < 0 || index >= state.queue.length) return;
 
     final newQueue = [...state.queue]..removeAt(index);
-    state = state.copyWith(queue: newQueue);
+    if (newQueue.isEmpty) {
+      state = state.copyWith(
+        queue: const [],
+        currentIndex: null,
+        isPlaying: false,
+        position: Duration.zero,
+        duration: Duration.zero,
+      );
+    } else {
+      final currentIdx = state.currentIndex;
+      final int? adjustedIndex;
+      if (currentIdx == null) {
+        adjustedIndex = null;
+      } else if (index < currentIdx) {
+        adjustedIndex = currentIdx - 1;
+      } else if (index == currentIdx) {
+        adjustedIndex = index.clamp(0, newQueue.length - 1);
+      } else {
+        adjustedIndex = currentIdx;
+      }
+      state = state.copyWith(queue: newQueue, currentIndex: adjustedIndex);
+    }
     await _player.removeQueueItem(index);
     unawaited(saveSession());
+  }
+
+  /// Removes every occurrence of [songId] from the active playback queue
+  /// (e.g. when a song is removed from the library or deleted from the
+  /// device), advancing or stopping playback if it was the current track.
+  Future<void> removeSongById(String songId) async {
+    for (var i = state.queue.length - 1; i >= 0; i--) {
+      if (state.queue[i].id == songId) {
+        await removeFromQueue(i);
+      }
+    }
   }
 
   /// Scrambles the queue into a fresh random order and restarts playback

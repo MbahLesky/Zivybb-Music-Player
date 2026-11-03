@@ -1,11 +1,53 @@
 import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:zivybb/core/services/audio_player_service.dart';
 import 'package:zivybb/core/services/media_delete_service.dart';
 import 'package:zivybb/core/services/media_scanner_service.dart';
 import 'package:zivybb/data/datasources/app_database.dart';
 import 'package:zivybb/data/models/song.dart';
 import 'package:zivybb/data/repositories/song_repository.dart';
+import 'package:zivybb/features/playback/application/playback_controller.dart';
+
+class _NoopAudioPlayerService implements AudioPlayerService {
+  final removedIndices = <int>[];
+
+  @override
+  Stream<Duration> get positionStream => const Stream.empty();
+
+  @override
+  Stream<Duration?> get durationStream => const Stream.empty();
+
+  @override
+  Stream<bool> get playingStream => const Stream.empty();
+
+  @override
+  Stream<int?> get currentIndexStream => const Stream.empty();
+
+  @override
+  Stream<int> get playbackErrorIndexStream => const Stream.empty();
+
+  @override
+  Future<void> removeQueueItem(int index) async {
+    removedIndices.add(index);
+  }
+
+  @override
+  Future<void> setCrossfadeSettings({
+    required bool enabled,
+    required Duration duration,
+  }) async {}
+
+  @override
+  Future<void> disableEqualizer() async {}
+
+  @override
+  Future<void> dispose() async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 /// Reports a fixed outcome, standing in for the Android side.
 class _FakeMediaDelete implements MediaDeleteService {
@@ -224,5 +266,49 @@ void main() {
       expect(await database.select(database.playlistSongs).get(), isEmpty);
       expect(await database.select(database.songVibes).get(), isEmpty);
     });
+  });
+
+  group('PlaybackController.removeSongById', () {
+    test(
+      'removes matching song from active queue and adjusts currentIndex',
+      () async {
+        final database = AppDatabase.connect(NativeDatabase.memory());
+        addTearDown(database.close);
+        final player = _NoopAudioPlayerService();
+        final container = ProviderContainer(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(database),
+            audioPlayerServiceProvider.overrideWithValue(player),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        final controller = container.read(playbackControllerProvider.notifier);
+        controller.state = PlaybackState(
+          queue: [
+            _song(id: 'a'),
+            _song(id: 'b'),
+            _song(id: 'c'),
+          ],
+          currentIndex: 1,
+          isPlaying: true,
+        );
+
+        await controller.removeSongById('b');
+
+        final afterFirst = container.read(playbackControllerProvider);
+        expect(afterFirst.queue.map((s) => s.id), ['a', 'c']);
+        expect(afterFirst.currentIndex, 1);
+        expect(afterFirst.currentSong?.id, 'c');
+
+        await controller.removeSongById('a');
+        await controller.removeSongById('c');
+
+        final empty = container.read(playbackControllerProvider);
+        expect(empty.queue, isEmpty);
+        expect(empty.currentIndex, isNull);
+        expect(empty.isPlaying, isFalse);
+      },
+    );
   });
 }

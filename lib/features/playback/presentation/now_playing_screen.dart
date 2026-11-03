@@ -490,22 +490,18 @@ class NowPlayingScreen extends ConsumerWidget {
         }
       case NowPlayingMoreAction.removeFromLibrary:
         if (await confirmAndRemoveFromLibrary(context, ref, song)) {
-          await _skipPastDeleted(ref);
+          if (ref.read(playbackControllerProvider).currentSong == null &&
+              context.mounted) {
+            Navigator.of(context).maybePop();
+          }
         }
       case NowPlayingMoreAction.deleteFromDevice:
         if (await confirmAndDeleteFromDevice(context, ref, song)) {
-          await _skipPastDeleted(ref);
+          if (ref.read(playbackControllerProvider).currentSong == null &&
+              context.mounted) {
+            Navigator.of(context).maybePop();
+          }
         }
-    }
-  }
-
-  /// Moves off a song that has just left the library, so Now Playing isn't
-  /// left showing a track that no longer exists.
-  Future<void> _skipPastDeleted(WidgetRef ref) async {
-    try {
-      await ref.read(playbackControllerProvider.notifier).next();
-    } catch (_) {
-      // Nothing left to skip to.
     }
   }
 

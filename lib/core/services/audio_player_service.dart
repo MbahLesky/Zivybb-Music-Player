@@ -430,6 +430,10 @@ class AudioPlayerService {
         _currentIndex = 0;
         _order = [];
         _orderPos = 0;
+        await _gaplessPlayer.removeAudioSourceAt(index);
+        await _gaplessPlayer.pause();
+        _currentIndexController.add(null);
+        return;
       } else if (removingCurrent) {
         _currentIndex = index.clamp(0, _queue.length - 1);
         _rebuildOrder();
