@@ -26,6 +26,10 @@ class SongListTile extends ConsumerWidget {
     required this.song,
     required this.onTap,
     this.trailing,
+    this.selectionMode = false,
+    this.selected = false,
+    this.onSelectToggle,
+    this.onEnterSelectionMode,
   });
 
   final Song song;
@@ -34,6 +38,18 @@ class SongListTile extends ConsumerWidget {
   /// Overrides the default like-toggle trailing icon, e.g. for a
   /// remove-from-playlist action.
   final Widget? trailing;
+
+  /// Whether the enclosing list is currently in multi-select mode.
+  final bool selectionMode;
+
+  /// Whether this row is currently selected in multi-select mode.
+  final bool selected;
+
+  /// Called when the row is tapped in multi-select mode.
+  final VoidCallback? onSelectToggle;
+
+  /// Optional callback to start multi-select mode with this song selected.
+  final VoidCallback? onEnterSelectionMode;
 
   static const _artworkSize = 48.0;
 
@@ -55,6 +71,14 @@ class SongListTile extends ConsumerWidget {
                 subtitle: Text(song.artist, maxLines: 1),
               ),
               const Divider(height: 1),
+              if (onEnterSelectionMode != null)
+                ListTile(
+                  leading: const Icon(Icons.checklist_rtl),
+                  title: const Text('Select multiple'),
+                  onTap: () => Navigator.of(
+                    sheetContext,
+                  ).pop(_SongTileAction.selectMultiple),
+                ),
               ListTile(
                 leading: const Icon(Icons.playlist_play),
                 title: const Text('Play next'),
@@ -119,6 +143,8 @@ class SongListTile extends ConsumerWidget {
     if (!context.mounted || action == null) return;
 
     switch (action) {
+      case _SongTileAction.selectMultiple:
+        onEnterSelectionMode?.call();
       case _SongTileAction.playNext:
         await ref.read(playbackControllerProvider.notifier).playNextSong(song);
         if (context.mounted) {
@@ -166,18 +192,29 @@ class SongListTile extends ConsumerWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
       child: Material(
-        color: isPlaying
+        color: selected
+            ? scheme.secondaryContainer.withValues(alpha: 0.55)
+            : isPlaying
             ? scheme.primaryContainer.withValues(alpha: 0.5)
             : Colors.transparent,
         borderRadius: BorderRadius.circular(14),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: onTap,
-          onLongPress: () => _showActions(context, ref),
+          onTap: selectionMode ? (onSelectToggle ?? onTap) : onTap,
+          onLongPress: selectionMode
+              ? onSelectToggle
+              : () => _showActions(context, ref),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(8, 8, 4, 8),
             child: Row(
               children: [
+                if (selectionMode) ...[
+                  Checkbox(
+                    value: selected,
+                    onChanged: (_) => onSelectToggle?.call(),
+                  ),
+                  const SizedBox(width: 4),
+                ],
                 SongArtwork(
                   song: song,
                   size: _artworkSize,
@@ -297,6 +334,7 @@ class SongListTile extends ConsumerWidget {
 
 /// The choices [SongListTile]'s long-press sheet offers.
 enum _SongTileAction {
+  selectMultiple,
   playNext,
   addToQueue,
   saveToPlaylist,

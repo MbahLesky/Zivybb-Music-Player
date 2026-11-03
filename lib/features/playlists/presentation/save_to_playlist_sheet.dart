@@ -5,13 +5,17 @@ import '../../../data/models/song.dart';
 import '../../../data/repositories/playlist_repository.dart';
 import '../application/playlist_controller.dart';
 
-/// Lets the user save a single song into one or more playlists, creating a
+/// Lets the user save one or more songs into a playlist, creating a
 /// new one inline if needed. The mirror image of [AddSongsSheet], which
 /// picks songs for one already-open playlist.
 class SaveToPlaylistSheet extends ConsumerWidget {
-  const SaveToPlaylistSheet({super.key, required this.song});
+  SaveToPlaylistSheet({super.key, Song? song, List<Song>? songs})
+    : assert(song != null || (songs != null && songs.isNotEmpty)),
+      songs = songs ?? [song!];
 
-  final Song song;
+  final List<Song> songs;
+
+  Song get song => songs.first;
 
   static Future<void> show(BuildContext context, Song song) {
     return showModalBottomSheet<void>(
@@ -21,9 +25,21 @@ class SaveToPlaylistSheet extends ConsumerWidget {
     );
   }
 
+  static Future<void> showMultiple(BuildContext context, List<Song> songs) {
+    if (songs.isEmpty) return Future.value();
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => SaveToPlaylistSheet(songs: songs),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final playlists = ref.watch(playlistsStreamProvider);
+    final heading = songs.length == 1
+        ? 'Save "${song.title}" to playlist'
+        : 'Save ${songs.length} songs to playlist';
 
     return DraggableScrollableSheet(
       expand: false,
@@ -34,7 +50,7 @@ class SaveToPlaylistSheet extends ConsumerWidget {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
               child: Text(
-                'Save "${song.title}" to playlist',
+                heading,
                 style: Theme.of(context).textTheme.titleMedium,
               ),
             ),
@@ -86,12 +102,21 @@ class SaveToPlaylistSheet extends ConsumerWidget {
     WidgetRef ref,
     String playlistId,
   ) async {
-    await ref.read(playlistRepositoryProvider).addSong(playlistId, song.id);
+    final repo = ref.read(playlistRepositoryProvider);
+    for (final item in songs) {
+      await repo.addSong(playlistId, item.id);
+    }
     if (!context.mounted) return;
     Navigator.of(context).pop();
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Added to playlist')));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          songs.length == 1
+              ? 'Added to playlist'
+              : 'Added ${songs.length} songs to playlist',
+        ),
+      ),
+    );
   }
 
   Future<void> _createAndSave(BuildContext context, WidgetRef ref) async {

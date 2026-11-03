@@ -11,7 +11,7 @@ This document tracks all active, upcoming, and completed tasks for Zivybb. Every
 | # | Task | Status | Scale / Type | Version | Notes |
 |---|---|---|---|---|---|
 | 1 | Play Next & Add to Queue Actions | [Completed] | Feature (Minor) | `1.6.0+22` | Added `AudioPlayerService.insertQueueItems`, `PlaybackController.playNext`/`addToQueue`, expanded `SongListTile` long-press sheet, and added queue actions to `SongDiscoveryScreen`. |
-| 2 | Multi-Select Batch Actions in Library & Playlists | [Pending] | Feature (Minor) | — | Batch vibe tagging, batch save to playlist, batch Play Next / Add to Queue, and batch removal. |
+| 2 | Multi-Select Batch Actions in Library & Playlists | [Completed] | Feature (Minor) | `1.7.0+23` | Added `LibrarySelectionController`, `_BatchSelectionBar`, `SaveToPlaylistSheet.showMultiple`, and `VibeTaggingSheet.showBatch` for batch queue, playlist, vibe-tag, and remove actions. |
 | 3 | Audio Effects Expansion: Pitch, Skip Silence & Loudness Boost | [Pending] | Feature (Minor) | — | Independent pitch control, skip-silence toggle, and Android LoudnessEnhancer preamp gain. |
 | 4 | Synchronized / Embedded Lyrics Viewer (`.lrc` & Manual Lyrics) | [Pending] | Feature (Minor) | — | `.lrc` parser + sidecar detection, SQLite lyrics field, synced lyrics view on Now Playing with tap-to-seek, and lyrics editing in Tag Editor. |
 | 5 | Multi-Vibe Smart Mix Builder ("Vibe Blender") | [Pending] | Feature (Minor) | — | Combine multiple vibes (`ANY`/`ALL`, exclude vibes, liked filter) to play, shuffle, or save as a playlist. |

@@ -36,6 +36,18 @@ class VibeTaggingSheet extends ConsumerWidget {
     );
   }
 
+  /// Opens a batch vibe-tagging sheet for [songs] so the user can assign or
+  /// remove vibes across multiple selected songs at once.
+  static Future<void> showBatch(BuildContext context, List<Song> songs) {
+    if (songs.isEmpty) return Future.value();
+    if (songs.length == 1) return show(context, songs.first);
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _BatchVibeTaggingSheet(songs: songs),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final vibeTags = ref.watch(vibeTagsStreamProvider);
@@ -187,6 +199,148 @@ class _VibeGroupSection extends ConsumerWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _BatchVibeTaggingSheet extends ConsumerStatefulWidget {
+  const _BatchVibeTaggingSheet({required this.songs});
+
+  final List<Song> songs;
+
+  @override
+  ConsumerState<_BatchVibeTaggingSheet> createState() =>
+      _BatchVibeTaggingSheetState();
+}
+
+class _BatchVibeTaggingSheetState
+    extends ConsumerState<_BatchVibeTaggingSheet> {
+  final Set<String> _appliedVibeIds = {};
+
+  Future<void> _toggleBatchVibe(VibeTag tag) async {
+    final repo = ref.read(vibeTagRepositoryProvider);
+    final adding = !_appliedVibeIds.contains(tag.id);
+    setState(() {
+      if (adding) {
+        _appliedVibeIds.add(tag.id);
+      } else {
+        _appliedVibeIds.remove(tag.id);
+      }
+    });
+    for (final song in widget.songs) {
+      if (adding) {
+        await repo.addVibeToSong(song.id, tag.id);
+      } else {
+        await repo.removeVibeFromSong(song.id, tag.id);
+      }
+    }
+    await ref.read(vibePlaylistGeneratorProvider).regenerateAll();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final vibeTags = ref.watch(vibeTagsStreamProvider);
+    final groups = ref.watch(vibeGroupsProvider);
+    final theme = Theme.of(context);
+
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Batch tag ${widget.songs.length} songs',
+                    style: theme.textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Tap a vibe to apply it to all selected songs; tap again to remove.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: vibeTags.when(
+                data: (tags) => tags.isEmpty
+                    ? const Padding(
+                        padding: EdgeInsets.fromLTRB(16, 8, 16, 24),
+                        child: Text('No vibes yet — add some in Settings.'),
+                      )
+                    : ListView(
+                        shrinkWrap: true,
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                        children: [
+                          for (final group in groups)
+                            if (group.vibes.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 16),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      group.name.toUpperCase(),
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                            letterSpacing: 0.8,
+                                            color: theme
+                                                .colorScheme
+                                                .onSurfaceVariant,
+                                          ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 8,
+                                      children: [
+                                        for (final tag in group.vibes)
+                                          FilterChip(
+                                            label: Text(tag.label),
+                                            avatar: CircleAvatar(
+                                              backgroundColor: colorFromHex(
+                                                tag.colorHex,
+                                              ),
+                                              radius: 8,
+                                            ),
+                                            selected: _appliedVibeIds.contains(
+                                              tag.id,
+                                            ),
+                                            selectedColor: colorFromHex(
+                                              tag.colorHex,
+                                            ).withValues(alpha: 0.28),
+                                            onSelected: (_) =>
+                                                _toggleBatchVibe(tag),
+                                          ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                        ],
+                      ),
+                loading: () => const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+                error: (error, _) => Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                  child: Text('Failed to load vibes: $error'),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

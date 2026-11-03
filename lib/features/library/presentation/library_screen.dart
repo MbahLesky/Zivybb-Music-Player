@@ -18,8 +18,11 @@ import '../../discovery/presentation/song_discovery_screen.dart';
 import '../../playback/application/playback_controller.dart';
 import '../../playlists/application/vibe_playlist_generator.dart';
 import '../../playlists/presentation/playlist_list_screen.dart';
+import '../../playlists/presentation/save_to_playlist_sheet.dart';
 import '../../settings/presentation/settings_screen.dart';
+import '../../vibe_tagging/presentation/vibe_tagging_screen.dart';
 import '../application/library_controller.dart';
+import '../application/library_selection_controller.dart';
 import '../application/library_view_controller.dart';
 import 'folder_browser_tab.dart';
 import 'library_view_sheet.dart';
@@ -303,9 +306,24 @@ class _SongList extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final selection = ref.watch(librarySelectionProvider);
+    final selectionController = ref.read(librarySelectionProvider.notifier);
+    final selectedSongs = [
+      for (final song in visible)
+        if (selection.selectedSongIds.contains(song.id)) song,
+    ];
+
     return Column(
       children: [
         const LibraryViewControls(),
+        if (selection.isSelectionMode)
+          _BatchSelectionBar(
+            selectedSongs: selectedSongs,
+            totalVisibleCount: visible.length,
+            onSelectAll: () =>
+                selectionController.selectAll(visible.map((song) => song.id)),
+            onClear: selectionController.clear,
+          ),
         Expanded(
           child: visible.isEmpty
               ? ListView(
@@ -335,6 +353,12 @@ class _SongList extends ConsumerWidget {
                     final song = visible[index];
                     return SongListTile(
                       song: song,
+                      selectionMode: selection.isSelectionMode,
+                      selected: selection.selectedSongIds.contains(song.id),
+                      onSelectToggle: () =>
+                          selectionController.toggleSong(song.id),
+                      onEnterSelectionMode: () => selectionController
+                          .enterSelectionMode(initialSongId: song.id),
                       onTap: () => ref
                           .read(playbackControllerProvider.notifier)
                           .playQueue(visible, startIndex: index),
@@ -343,6 +367,144 @@ class _SongList extends ConsumerWidget {
                 ),
         ),
       ],
+    );
+  }
+}
+
+class _BatchSelectionBar extends ConsumerWidget {
+  const _BatchSelectionBar({
+    required this.selectedSongs,
+    required this.totalVisibleCount,
+    required this.onSelectAll,
+    required this.onClear,
+  });
+
+  final List<Song> selectedSongs;
+  final int totalVisibleCount;
+  final VoidCallback onSelectAll;
+  final VoidCallback onClear;
+
+  Future<void> _confirmBatchRemove(BuildContext context, WidgetRef ref) async {
+    if (selectedSongs.isEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Remove ${selectedSongs.length} songs from library?'),
+        content: const Text(
+          'This removes the selected songs from Zivybb, their playlists, and their vibes. The files stay on your device.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final songRepo = ref.read(songRepositoryProvider);
+    final playback = ref.read(playbackControllerProvider.notifier);
+    for (final song in selectedSongs) {
+      await songRepo.deleteFromLibrary(song.id);
+      await playback.removeSongById(song.id);
+    }
+    onClear();
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
+    final count = selectedSongs.length;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      child: Material(
+        color: scheme.secondaryContainer.withValues(alpha: 0.85),
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          child: Row(
+            children: [
+              IconButton(
+                icon: const Icon(Icons.close, size: 20),
+                tooltip: 'Exit selection',
+                onPressed: onClear,
+              ),
+              Expanded(
+                child: Text(
+                  '$count selected',
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ),
+              if (count < totalVisibleCount)
+                TextButton(onPressed: onSelectAll, child: const Text('All')),
+              IconButton(
+                icon: const Icon(Icons.playlist_play, size: 22),
+                tooltip: 'Play next',
+                onPressed: count == 0
+                    ? null
+                    : () async {
+                        await ref
+                            .read(playbackControllerProvider.notifier)
+                            .playNext(selectedSongs);
+                        onClear();
+                      },
+              ),
+              IconButton(
+                icon: const Icon(Icons.add_to_queue_outlined, size: 20),
+                tooltip: 'Add to queue',
+                onPressed: count == 0
+                    ? null
+                    : () async {
+                        await ref
+                            .read(playbackControllerProvider.notifier)
+                            .addToQueue(selectedSongs);
+                        onClear();
+                      },
+              ),
+              IconButton(
+                icon: const Icon(Icons.playlist_add, size: 22),
+                tooltip: 'Save to playlist',
+                onPressed: count == 0
+                    ? null
+                    : () async {
+                        await SaveToPlaylistSheet.showMultiple(
+                          context,
+                          selectedSongs,
+                        );
+                        onClear();
+                      },
+              ),
+              IconButton(
+                icon: const Icon(Icons.sell_outlined, size: 20),
+                tooltip: 'Batch vibe tags',
+                onPressed: count == 0
+                    ? null
+                    : () async {
+                        await VibeTaggingSheet.showBatch(
+                          context,
+                          selectedSongs,
+                        );
+                        onClear();
+                      },
+              ),
+              IconButton(
+                icon: Icon(Icons.delete_outline, size: 20, color: scheme.error),
+                tooltip: 'Remove from library',
+                onPressed: count == 0
+                    ? null
+                    : () => _confirmBatchRemove(context, ref),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

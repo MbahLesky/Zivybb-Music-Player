@@ -10,6 +10,16 @@ The 1.0.0 and 1.1.0 sections below are reconstructed from git history — the ve
 number was not maintained per-change before this policy existed, so they summarise a
 range of work rather than a single release.
 
+## 1.7.0 — 2026-11-03
+
+### Added
+- **Multi-select batch actions in the Library.**
+  Added `LibrarySelectionController` (`librarySelectionProvider`), `SaveToPlaylistSheet.showMultiple`,
+  `VibeTaggingSheet.showBatch`, and a contextual `_BatchSelectionBar` in `LibraryScreen`.
+  Long-pressing any song and choosing *Select multiple* enters selection mode with checkboxes,
+  *Select all*, and one-tap batch actions for *Play next*, *Add to queue*, *Save to playlist*,
+  *Batch vibe tagging*, and *Remove from library*.
+
 ## 1.6.0 — 2026-11-03
 
 ### Added
