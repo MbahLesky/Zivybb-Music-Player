@@ -398,8 +398,11 @@ class AudioPlayerService {
     if (oldIndex < 0 || oldIndex >= _queue.length) return;
     if (newIndex < 0 || newIndex >= _queue.length) return;
     if (!_crossfadeEnabled) {
+      final currentSong = _queue[_currentIndex.clamp(0, _queue.length - 1)];
       final item = _queue.removeAt(oldIndex);
       _queue.insert(newIndex, item);
+      _currentIndex = _queue.indexOf(currentSong);
+      _rebuildOrder();
       await _gaplessPlayer.moveAudioSource(oldIndex, newIndex);
       return;
     }
@@ -418,7 +421,22 @@ class AudioPlayerService {
   Future<void> removeQueueItem(int index) async {
     if (index < 0 || index >= _queue.length) return;
     if (!_crossfadeEnabled) {
+      final removingCurrent = index == _currentIndex;
+      final currentSong = removingCurrent
+          ? null
+          : _queue[_currentIndex.clamp(0, _queue.length - 1)];
       _queue.removeAt(index);
+      if (_queue.isEmpty) {
+        _currentIndex = 0;
+        _order = [];
+        _orderPos = 0;
+      } else if (removingCurrent) {
+        _currentIndex = index.clamp(0, _queue.length - 1);
+        _rebuildOrder();
+      } else {
+        _currentIndex = _queue.indexOf(currentSong!);
+        _rebuildOrder();
+      }
       await _gaplessPlayer.removeAudioSourceAt(index);
       return;
     }
@@ -465,6 +483,7 @@ class AudioPlayerService {
       _currentIndexController.add(_currentIndex);
       return;
     }
+    final currentSong = _queue[_currentIndex.clamp(0, _queue.length - 1)];
     // Gapless: applied as successive moves — just_audio has no atomic
     // reorder, and rebuilding the playlist would interrupt playback.
     for (var target = 0; target < newQueue.length; target++) {
@@ -474,6 +493,8 @@ class AudioPlayerService {
       _queue.insert(target, song);
       await _gaplessPlayer.moveAudioSource(from, target);
     }
+    _currentIndex = _queue.indexOf(currentSong);
+    _rebuildOrder();
   }
 
   Future<void> seekToNext() async {
@@ -610,7 +631,14 @@ class AudioPlayerService {
   }
 
   Future<void> _switchToCrossfadeEngine() async {
-    if (_queue.isEmpty) return;
+    if (_queue.isEmpty) {
+      _currentIndex = 0;
+      _order = [];
+      _orderPos = 0;
+      return;
+    }
+    _currentIndex = _currentIndex.clamp(0, _queue.length - 1);
+    _rebuildOrder();
     final position = _gaplessPlayer.position;
     final wasPlaying = _gaplessPlayer.playing;
     await _gaplessPlayer.pause();

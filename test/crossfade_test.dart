@@ -150,6 +150,12 @@ class _FakeAudioPlayer implements AudioPlayer {
   Future<void> setLoopMode(LoopMode mode) async {}
 
   @override
+  Future<void> moveAudioSource(int currentIndex, int newIndex) async {}
+
+  @override
+  Future<void> removeAudioSourceAt(int index) async {}
+
+  @override
   Future<void> dispose() async {
     await errorController.close();
     await positionController.close();
@@ -463,6 +469,44 @@ void main() {
         expect(players[0].playing, isTrue);
         expect(players[1].loadedUri.toString(), contains('track_2.mp3'));
         expect(players[1].playing, isTrue);
+      },
+    );
+
+    test(
+      'removing tracks in gapless mode then enabling crossfade rebuilds order without RangeError',
+      () async {
+        final players = <_FakeAudioPlayer>[];
+        final gapless = _FakeAudioPlayer();
+        final service = AudioPlayerService(
+          player: gapless,
+          fadePlayerFactory: () {
+            final p = _FakeAudioPlayer();
+            players.add(p);
+            return p;
+          },
+        );
+        addTearDown(service.dispose);
+
+        await service.loadQueue([
+          _song(0),
+          _song(1),
+          _song(2),
+        ], initialIndex: 0);
+        await service.play();
+
+        // Remove Track 2 and Track 1 while in gapless mode so only 1 song
+        // remains, then enable crossfade with RepeatMode.all and advance.
+        await service.removeQueueItem(2);
+        await service.removeQueueItem(1);
+        await service.setRepeatMode(RepeatMode.all);
+
+        await service.setCrossfadeSettings(
+          enabled: true,
+          duration: const Duration(seconds: 12),
+        );
+
+        await expectLater(service.seekToNext(), completes);
+        expect(players[1].loadedUri.toString(), contains('track_0.mp3'));
       },
     );
   });

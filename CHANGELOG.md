@@ -10,6 +10,16 @@ The 1.0.0 and 1.1.0 sections below are reconstructed from git history — the ve
 number was not maintained per-change before this policy existed, so they summarise a
 range of work rather than a single release.
 
+## 1.5.4 — 2026-11-03
+
+### Fixed
+- **Out-of-bounds `RangeError` when switching from gapless to crossfade after editing the queue.**
+  Queue mutations (`moveQueueItem`, `removeQueueItem`, `setQueueOrder`) in gapless mode previously
+  did not rebuild `_order` or clamp `_currentIndex`, leaving stale indices in `_order` when
+  switching live to the crossfade engine. Queue mutations now keep `_currentIndex` and `_order`
+  synchronized in both engines, and `_switchToCrossfadeEngine()` clamps `_currentIndex` and
+  rebuilds `_order` before starting the crossfade players.
+
 ## 1.5.3 — 2026-11-03
 
 ### Fixed
