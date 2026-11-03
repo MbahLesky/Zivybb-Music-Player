@@ -268,6 +268,12 @@ class _LibraryViewControlsState extends ConsumerState<LibraryViewControls> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final query = ref.watch(librarySearchQueryProvider);
+    if (_controller.text != query) {
+      _controller.value = TextEditingValue(
+        text: query,
+        selection: TextSelection.collapsed(offset: query.length),
+      );
+    }
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 4, 8),

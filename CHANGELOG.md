@@ -10,6 +10,16 @@ The 1.0.0 and 1.1.0 sections below are reconstructed from git history — the ve
 number was not maintained per-change before this policy existed, so they summarise a
 range of work rather than a single release.
 
+## 1.5.10 — 2026-11-03
+
+### Fixed
+- **Shared search box (`LibraryViewControls`) displaying stale text across screens.**
+  `_LibraryViewControlsState` previously initialized its `TextEditingController` only once on
+  mount, so editing or clearing the search query on a pushed screen (such as a folder or
+  playlist) left earlier mounted search bars showing stale text out of sync with the filtered
+  list. `LibraryViewControls` now keeps its `TextEditingController` synchronized with
+  `librarySearchQueryProvider`.
+
 ## 1.5.9 — 2026-11-03
 
 ### Fixed
