@@ -26,6 +26,7 @@ import '../application/library_selection_controller.dart';
 import '../application/library_view_controller.dart';
 import 'folder_browser_tab.dart';
 import 'library_view_sheet.dart';
+import 'listening_stats_screen.dart';
 import 'missing_files_screen.dart';
 
 /// Primary landing screen: entry point to the user's local music
@@ -104,6 +105,16 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             ],
           ),
           actions: [
+            AppBarIconAction(
+              icon: const Icon(Icons.insights_outlined),
+              tooltip: 'Listening insights',
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  settings: const RouteSettings(name: AppRoutes.listeningStats),
+                  builder: (_) => const ListeningStatsScreen(),
+                ),
+              ),
+            ),
             AppBarIconAction(
               icon: const Icon(Icons.auto_awesome),
               tooltip: 'Discover',

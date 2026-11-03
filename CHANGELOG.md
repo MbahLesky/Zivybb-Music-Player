@@ -10,6 +10,15 @@ The 1.0.0 and 1.1.0 sections below are reconstructed from git history — the ve
 number was not maintained per-change before this policy existed, so they summarise a
 range of work rather than a single release.
 
+## 1.11.0 — 2026-11-03
+
+### Added
+- **Listening Insights & "Your Vibe Profile" dashboard (`ListeningStatsScreen`).**
+  Added `ListeningStatsScreen` (`computeListeningStats`) and `GameScoreRepository.watchTopScores`,
+  reachable from the `LibraryScreen` app bar. Displays total plays, estimated listening time,
+  liked and vibe-tagged ratios, a colored *Your Vibe Profile* breakdown, *Most Played Songs*
+  (with one-tap playback), *Top Artists*, and a *Rhythm Mode Leaderboard*.
+
 ## 1.10.0 — 2026-11-03
 
 ### Added

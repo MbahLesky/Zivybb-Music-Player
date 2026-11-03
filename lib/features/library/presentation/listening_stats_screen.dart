@@ -82,33 +82,35 @@ ListeningStatsSummary computeListeningStats({
       if (s.playCount > 0) s,
   ]..sort((a, b) => b.playCount.compareTo(a.playCount));
 
-  final topArtists = [
-    for (final entry in artistPlays.entries)
-      if (entry.value > 0 || artistTracks[entry.key]! > 0)
-        (
-          artist: entry.key,
-          playCount: entry.value,
-          trackCount: artistTracks[entry.key] ?? 0,
-        ),
-  ]..sort((a, b) {
-    final byPlays = b.playCount.compareTo(a.playCount);
-    if (byPlays != 0) return byPlays;
-    return b.trackCount.compareTo(a.trackCount);
-  });
+  final topArtists =
+      [
+        for (final entry in artistPlays.entries)
+          if (entry.value > 0 || artistTracks[entry.key]! > 0)
+            (
+              artist: entry.key,
+              playCount: entry.value,
+              trackCount: artistTracks[entry.key] ?? 0,
+            ),
+      ]..sort((a, b) {
+        final byPlays = b.playCount.compareTo(a.playCount);
+        if (byPlays != 0) return byPlays;
+        return b.trackCount.compareTo(a.trackCount);
+      });
 
-  final vibeBreakdown = [
-    for (final tag in vibeTags)
-      if ((vibeTrackCounts[tag.id] ?? 0) > 0)
-        (
-          tag: tag,
-          trackCount: vibeTrackCounts[tag.id] ?? 0,
-          playCount: vibePlayCounts[tag.id] ?? 0,
-        ),
-  ]..sort((a, b) {
-    final byPlays = b.playCount.compareTo(a.playCount);
-    if (byPlays != 0) return byPlays;
-    return b.trackCount.compareTo(a.trackCount);
-  });
+  final vibeBreakdown =
+      [
+        for (final tag in vibeTags)
+          if ((vibeTrackCounts[tag.id] ?? 0) > 0)
+            (
+              tag: tag,
+              trackCount: vibeTrackCounts[tag.id] ?? 0,
+              playCount: vibePlayCounts[tag.id] ?? 0,
+            ),
+      ]..sort((a, b) {
+        final byPlays = b.playCount.compareTo(a.playCount);
+        if (byPlays != 0) return byPlays;
+        return b.trackCount.compareTo(a.trackCount);
+      });
 
   return ListeningStatsSummary(
     totalTracks: available.length,
