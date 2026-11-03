@@ -10,6 +10,17 @@ The 1.0.0 and 1.1.0 sections below are reconstructed from git history — the ve
 number was not maintained per-change before this policy existed, so they summarise a
 range of work rather than a single release.
 
+## 1.5.12 — 2026-11-03
+
+### Fixed
+- **Misleading empty-state message on `SongDiscoveryScreen` and artist discovery ordering.**
+  `SongDiscoveryScreen` previously displayed *"Play a few songs to unlock discovery picks"*
+  when the library was empty, and `DiscoveryController` did not prioritize lesser-played
+  tracks by artists the user had already played or liked (nor auto-refresh when an initially
+  empty library finished scanning). `DiscoveryController` now prioritizes lesser-played tracks
+  from familiar artists and refreshes when an empty library populates, and
+  `SongDiscoveryScreen` distinguishes an empty library from having no playable tracks.
+
 ## 1.5.11 — 2026-11-03
 
 ### Fixed

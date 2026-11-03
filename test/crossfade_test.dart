@@ -24,7 +24,9 @@ class _FakeAudioPlayer implements AudioPlayer {
   Duration? _duration = const Duration(minutes: 3);
   int? _currentIndex = 0;
   bool _shuffleEnabled = false;
+  @override
   double volume = 1.0;
+  @override
   double speed = 1.0;
   Uri? loadedUri;
 

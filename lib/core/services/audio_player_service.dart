@@ -107,6 +107,7 @@ class AudioPlayerService {
   AudioPlayerService({
     AudioPlayer? player,
     AudioPlayer Function()? fadePlayerFactory,
+    // ignore: prefer_initializing_formals
   }) : _fadePlayerFactory = fadePlayerFactory {
     _gaplessPlayer = player ?? _createEqualizedPlayer();
     _gaplessErrorSubscription = _gaplessPlayer.errorStream.listen(

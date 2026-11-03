@@ -4,7 +4,7 @@ This document tracks all active, upcoming, and completed tasks for Zivybb. Every
 
 ---
 
-## Active Milestone: v1.5.x Bug & Glitch Fixes
+## Completed Milestone: v1.5.2 – v1.5.12 (Builds 11–21) — Bug & Glitch Fixes
 
 ### Tasks Overview
 
@@ -21,7 +21,7 @@ This document tracks all active, upcoming, and completed tasks for Zivybb. Every
 | 8 | Missing Files: Pass `includeVideos` & deduplicate on `relink` | [Completed] | Bug Fix (Medium) | `1.5.9+18` | Forwarded `includeVideos` in `MissingFileService.autoRelinkAll` and merged/removed duplicate `filePath` rows in `SongRepository.relink`. Added regression tests in `test/missing_files_test.dart`. |
 | 9 | Library Search: Sync shared search box across screens | [Completed] | Bug Fix (Low) | `1.5.10+19` | Synchronized `_LibraryViewControlsState._controller` with `librarySearchQueryProvider` on rebuilds. Added widget regression test in `test/library_view_test.dart`. |
 | 10 | Folder Songs: Exclude ignored folder filter from badge count | [Completed] | Bug Fix (Low) | `1.5.11+20` | Excluded `deviceFolder` from `LibraryViewButton` badge count when `showFolderFilter` is `false`. Added widget regression test in `test/library_view_test.dart`. |
-| 11 | Song Discovery: Fix empty library message & artist discovery ordering | [Pending] | Bug Fix (Low) | — | Distinguish empty library vs. no picks and prioritize lesser-played tracks from known artists. |
+| 11 | Song Discovery: Fix empty library message & artist discovery ordering | [Completed] | Bug Fix (Low) | `1.5.12+21` | Prioritized lesser-played tracks from familiar artists, auto-refreshed when an empty library populates, and updated `SongDiscoveryScreen` empty-library message. Added regression tests in `test/discovery_test.dart`. |
 
 ---
 
