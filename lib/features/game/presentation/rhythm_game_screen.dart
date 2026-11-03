@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +7,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../../../core/services/audio_visualizer_service.dart';
 import '../../../core/theme/app_gradients.dart';
+import '../../../data/models/app_settings.dart';
 import '../../../data/models/song.dart';
 import '../../../data/repositories/game_score_repository.dart';
 import '../../../shared/widgets/gradient_app_bar.dart';
@@ -61,6 +64,21 @@ class _RhythmGameScreenState extends ConsumerState<RhythmGameScreen> {
     // The player is looking at the screen and tapping, not touching the
     // system's idle timer.
     WakelockPlus.enable();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _ensureRealAudioIfSupported();
+    });
+  }
+
+  Future<void> _ensureRealAudioIfSupported() async {
+    if (!ref.read(audioVisualizerServiceProvider).isSupported) return;
+    final settings =
+        ref.read(settingsStreamProvider).value ?? const AppSettings();
+    if (!settings.realVisualizerEnabled) {
+      await ref
+          .read(settingsControllerProvider.notifier)
+          .setRealVisualizerEnabled(true);
+    }
   }
 
   @override
@@ -77,9 +95,69 @@ class _RhythmGameScreenState extends ConsumerState<RhythmGameScreen> {
     final song = ref.watch(
       playbackControllerProvider.select((state) => state.currentSong),
     );
+    final difficulty = ref.watch(rhythmDifficultyProvider);
 
     return Scaffold(
-      appBar: GradientAppBar(title: const Text('Rhythm mode')),
+      appBar: GradientAppBar(
+        title: song == null
+            ? const Text('Rhythm mode')
+            : _AppBarScoreHeader(song: song, run: _run),
+        actions: [
+          PopupMenuButton<RhythmDifficulty>(
+            tooltip: 'Difficulty (${difficulty.label})',
+            initialValue: difficulty,
+            onSelected: (selected) => ref
+                .read(settingsControllerProvider.notifier)
+                .setRhythmDifficulty(selected),
+            itemBuilder: (context) => [
+              for (final level in RhythmDifficulty.values)
+                PopupMenuItem(
+                  value: level,
+                  child: Row(
+                    children: [
+                      Icon(
+                        level == difficulty
+                            ? Icons.radio_button_checked
+                            : Icons.radio_button_off,
+                        size: 18,
+                        color: level == difficulty
+                            ? scheme.primary
+                            : scheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              level.label,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            Text(
+                              level.description,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Chip(
+                visualDensity: VisualDensity.compact,
+                avatar: const Icon(Icons.speed, size: 16),
+                label: Text(difficulty.label),
+              ),
+            ),
+          ),
+        ],
+      ),
       body: DecoratedBox(
         decoration: BoxDecoration(gradient: AppGradients.surface(scheme)),
         child: SafeArea(
@@ -88,7 +166,7 @@ class _RhythmGameScreenState extends ConsumerState<RhythmGameScreen> {
               : Column(
                   children: [
                     _ArtworkPanel(song: song),
-                    _TransportAndScores(song: song, run: _run),
+                    _TransportAndScores(song: song),
                     _SimulatedSourceBanner(simulated: _simulated),
                     Expanded(
                       child: _TileField(
@@ -97,10 +175,87 @@ class _RhythmGameScreenState extends ConsumerState<RhythmGameScreen> {
                         simulated: _simulated,
                       ),
                     ),
+                    const _RhythmSeekBar(),
                   ],
                 ),
         ),
       ),
+    );
+  }
+}
+
+/// Live points, best score, and combo badge displayed in the AppBar.
+class _AppBarScoreHeader extends ConsumerWidget {
+  const _AppBarScoreHeader({required this.song, required this.run});
+
+  final Song song;
+  final ValueNotifier<RunScore> run;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final best = ref.watch(gameScoreStreamProvider(song.id)).value;
+
+    return ValueListenableBuilder<RunScore>(
+      valueListenable: run,
+      builder: (context, score, _) {
+        final isNewHigh =
+            best != null && best.highScore > 0 && score.score > best.highScore;
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Rhythm mode'),
+            const SizedBox(height: 2),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Score ${score.score}   ·   Best ${best?.highScore ?? 0}',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: theme.colorScheme.onSurface,
+                    ),
+                  ),
+                  if (isNewHigh) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 1,
+                      ),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.primaryContainer,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        'NEW BEST!',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontWeight: FontWeight.w900,
+                          color: theme.colorScheme.onPrimaryContainer,
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (score.combo > 1) ...[
+                    const SizedBox(width: 8),
+                    Text(
+                      'Combo ×${score.combo}',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: theme.colorScheme.primary,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -278,17 +433,18 @@ class _TileFieldState extends ConsumerState<_TileField>
   late SimulatedBeatSource _simulated;
   late GameScoreRepository _scores;
 
-  /// How long the board may sit empty before the stand-in pattern takes over.
+  /// How long the board may sit empty when a capture is attached before the
+  /// stand-in pattern takes over.
   ///
-  /// The capture can attach and then report nothing — a silent passage, an
-  /// OEM that returns zeroes, a session that moved out from under it. Without
-  /// this the game just shows an empty board and looks broken, which is
-  /// exactly what it did.
-  static const _silenceBeforeFallback = Duration(milliseconds: 2500);
+  /// The capture can attach and then report a frozen/zero signal on some OEMs.
+  /// Waiting 2s avoids spawning premature fake tiles during a song's opening
+  /// silence while still recovering if the capture never produces a signal.
+  static const _silenceBeforeFallback = Duration(milliseconds: 2000);
 
   /// A position change larger than this is a seek, not ordinary progress.
   static const _seekTolerance = Duration(seconds: 1);
 
+  RhythmDifficulty _difficulty = RhythmDifficulty.medium;
   Duration _travel = TileGeometry.defaultTravel;
   Duration _simulatedCursor = Duration.zero;
 
@@ -302,6 +458,13 @@ class _TileFieldState extends ConsumerState<_TileField>
   /// Game-clock time of the last beat the *real* detector produced, used to
   /// decide when to fall back and when to hand control back.
   double? _lastRealBeatMs;
+
+  /// Whether the attached audio capture has delivered any varying signal on
+  /// this track. Once true, the capture is known to be working, so quiet
+  /// intros, verses, and pauses stay genuinely quiet instead of triggering
+  /// simulated fallback beats.
+  bool _everReceivedRealSignal = false;
+  List<double>? _previousRawBands;
 
   @override
   void initState() {
@@ -354,6 +517,28 @@ class _TileFieldState extends ConsumerState<_TileField>
         if (song != null) _startRun(song);
       },
     );
+
+    ref.listenManual<RhythmDifficulty>(rhythmDifficultyProvider, (
+      _,
+      difficulty,
+    ) {
+      if (difficulty == _difficulty) return;
+      _difficulty = difficulty;
+      _travel = difficulty.travelDuration;
+      _detector = BeatDetector(
+        config: BeatDetectorConfig.from(
+          ref.read(visualizerTuningProvider),
+          difficulty: difficulty,
+        ),
+      );
+      final songId = _runSongId;
+      if (songId != null) {
+        _simulated = SimulatedBeatSource(
+          seed: songId.hashCode,
+          difficulty: difficulty,
+        );
+      }
+    });
   }
 
   @override
@@ -372,12 +557,21 @@ class _TileFieldState extends ConsumerState<_TileField>
     _flashes.clear();
     _hitEffects.clear();
     _recentOnsets.clear();
-    _travel = TileGeometry.defaultTravel;
+    _difficulty = ref.read(rhythmDifficultyProvider);
+    _travel = _difficulty.travelDuration;
     _lastRealBeatMs = null;
+    _everReceivedRealSignal = false;
+    _previousRawBands = null;
     _detector = BeatDetector(
-      config: BeatDetectorConfig.from(ref.read(visualizerTuningProvider)),
+      config: BeatDetectorConfig.from(
+        ref.read(visualizerTuningProvider),
+        difficulty: _difficulty,
+      ),
     );
-    _simulated = SimulatedBeatSource(seed: song.id.hashCode);
+    _simulated = SimulatedBeatSource(
+      seed: song.id.hashCode,
+      difficulty: _difficulty,
+    );
     _clock.reset();
     // Seeded from where the track actually is, not from zero: the clock
     // resyncs to the real position within a frame or two, and a cursor left
@@ -401,12 +595,33 @@ class _TileFieldState extends ConsumerState<_TileField>
   }
 
   void _onBands(List<double> bands) {
+    final prev = _previousRawBands;
+    _previousRawBands = List<double>.of(bands, growable: false);
+    if (prev != null && !_everReceivedRealSignal) {
+      var maxDiff = 0.0;
+      final len = math.min(bands.length, prev.length);
+      for (var i = 0; i < len; i++) {
+        final diff = (bands[i] - prev[i]).abs();
+        if (diff > maxDiff) maxDiff = diff;
+      }
+      if (maxDiff > 0.004) {
+        _everReceivedRealSignal = true;
+        widget.simulated.value = false;
+      }
+    }
+
     final events = _detector.add(
       BandFrame(bands: bands, position: _clock.audioPosition),
     );
     if (events.isEmpty) return;
+    if (_lastRealBeatMs == null && widget.simulated.value) {
+      // Real beats have arrived after a simulated fallback; clear stand-in
+      // tiles so the board strictly reflects the actual music from here on.
+      _tiles.clear();
+    }
     _lastRealBeatMs = _clock.nowMs;
-    // A capture that has started producing again takes the board back.
+    _everReceivedRealSignal = true;
+    // A capture that has started producing takes the board back.
     widget.simulated.value = false;
     for (final event in events) {
       _spawn(event);
@@ -427,11 +642,11 @@ class _TileFieldState extends ConsumerState<_TileField>
     if (_recentOnsets.length > 24) _recentOnsets.removeAt(0);
 
     _travel = TileGeometry.quantiseTravel(
-      TileGeometry.defaultTravel,
+      _difficulty.travelDuration,
       estimateBeatPeriod(_recentOnsets),
     );
 
-    if (_tiles.length >= _maxTiles) return;
+    if (_tiles.length >= math.min(_maxTiles, _difficulty.maxLiveTiles)) return;
     final now = _clock.nowMs;
     final hitMs = hitAtMs ?? now + _travel.inMilliseconds;
     _tiles.add(
@@ -458,14 +673,15 @@ class _TileFieldState extends ConsumerState<_TileField>
 
   /// Whether the stand-in pattern should be driving the board right now.
   ///
-  /// True when there is no capture at all, and also when there *is* one that
-  /// has gone quiet for [_silenceBeforeFallback] — an attached capture that
-  /// reports nothing used to leave the board permanently empty.
+  /// True when there is no capture at all, or when an attached capture has
+  /// emitted neither a real beat nor any varying signal for
+  /// [_silenceBeforeFallback]. Once the capture has proven it is delivering
+  /// real audio for the track, quiet intros, verses, and pauses stay quiet
+  /// rather than spawning fake beats.
   bool get _needsSimulatedBeats {
     if (ref.read(visualizerSourceControllerProvider) == null) return true;
-    final lastReal = _lastRealBeatMs;
-    if (lastReal == null) return true;
-    return _clock.nowMs - lastReal > _silenceBeforeFallback.inMilliseconds;
+    if (_everReceivedRealSignal || _lastRealBeatMs != null) return false;
+    return _clock.nowMs > _silenceBeforeFallback.inMilliseconds;
   }
 
   /// Lays down the stand-in pattern's beats for the stretch of song about to
@@ -504,7 +720,10 @@ class _TileFieldState extends ConsumerState<_TileField>
   void _onTick(Duration elapsed) {
     _clock.tick(elapsed);
 
-    if (_clock.isRunning) _generateSimulatedBeats();
+    if (_clock.isRunning) {
+      widget.simulated.value = _needsSimulatedBeats;
+      _generateSimulatedBeats();
+    }
 
     final now = _clock.nowMs;
     const config = ScoringConfig();
@@ -560,6 +779,7 @@ class _TileFieldState extends ConsumerState<_TileField>
         sustain: tile.sustain,
         travelMs: tile.travelMs,
         hitLineY: hitLineY,
+        level: tile.level,
       );
       final top = head - length;
 
@@ -812,12 +1032,11 @@ class _JudgementOverlay extends StatelessWidget {
   }
 }
 
-/// Part 3 — transport plus the live score against the stored best.
+/// Part 3 — song title and playback transport controls.
 class _TransportAndScores extends ConsumerWidget {
-  const _TransportAndScores({required this.song, required this.run});
+  const _TransportAndScores({required this.song});
 
   final Song song;
-  final ValueNotifier<RunScore> run;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -825,11 +1044,10 @@ class _TransportAndScores extends ConsumerWidget {
     final isPlaying = ref.watch(
       playbackControllerProvider.select((state) => state.isPlaying),
     );
-    final best = ref.watch(gameScoreStreamProvider(song.id)).value;
     final controller = ref.read(playbackControllerProvider.notifier);
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -840,60 +1058,6 @@ class _TransportAndScores extends ConsumerWidget {
             overflow: TextOverflow.ellipsis,
           ),
           const SizedBox(height: 4),
-          ValueListenableBuilder<RunScore>(
-            valueListenable: run,
-            builder: (context, score, _) {
-              final isNewHigh =
-                  best != null &&
-                  best.highScore > 0 &&
-                  score.score > best.highScore;
-
-              return Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    'Score ${score.score}   ·   Best ${best?.highScore ?? 0}',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  if (isNewHigh) ...[
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.primaryContainer,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        'NEW BEST!',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          fontWeight: FontWeight.w900,
-                          color: theme.colorScheme.onPrimaryContainer,
-                        ),
-                      ),
-                    ),
-                  ],
-                  // Only once a streak is actually going: a permanent "Combo x0"
-                  // is noise, and the number only means anything while it climbs.
-                  if (score.combo > 1) ...[
-                    const SizedBox(width: 12),
-                    Text(
-                      'Combo ×${score.combo}',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: theme.colorScheme.primary,
-                      ),
-                    ),
-                  ],
-                ],
-              );
-            },
-          ),
-          const SizedBox(height: 8),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -926,5 +1090,89 @@ class _TransportAndScores extends ConsumerWidget {
         ],
       ),
     );
+  }
+}
+
+/// Bottom seek bar with current position and total duration labels.
+class _RhythmSeekBar extends ConsumerStatefulWidget {
+  const _RhythmSeekBar();
+
+  @override
+  ConsumerState<_RhythmSeekBar> createState() => _RhythmSeekBarState();
+}
+
+class _RhythmSeekBarState extends ConsumerState<_RhythmSeekBar> {
+  double? _dragMs;
+
+  @override
+  Widget build(BuildContext context) {
+    final (position, duration) = ref.watch(
+      playbackControllerProvider.select((s) => (s.position, s.duration)),
+    );
+    final theme = Theme.of(context);
+    final maxMs = duration.inMilliseconds > 0
+        ? duration.inMilliseconds.toDouble()
+        : 1.0;
+    final currentMs = (_dragMs ?? position.inMilliseconds.toDouble()).clamp(
+      0.0,
+      maxMs,
+    );
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface.withValues(alpha: 0.75),
+        border: Border(
+          top: BorderSide(
+            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.35),
+          ),
+        ),
+      ),
+      child: Row(
+        children: [
+          Text(
+            _format(Duration(milliseconds: currentMs.round())),
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          Expanded(
+            child: SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                trackHeight: 3,
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+                overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+              ),
+              child: Slider(
+                min: 0,
+                max: maxMs,
+                value: currentMs,
+                onChanged: (value) => setState(() => _dragMs = value),
+                onChangeEnd: (value) {
+                  setState(() => _dragMs = null);
+                  ref
+                      .read(playbackControllerProvider.notifier)
+                      .seek(Duration(milliseconds: value.round()));
+                },
+              ),
+            ),
+          ),
+          Text(
+            _format(duration),
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String _format(Duration duration) {
+    final minutes = duration.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return '$minutes:$seconds';
   }
 }

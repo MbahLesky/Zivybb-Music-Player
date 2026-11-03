@@ -14,6 +14,7 @@ import 'package:zivybb/features/playback/application/playback_controller.dart';
 import 'package:zivybb/features/playback/presentation/now_playing_more_sheet.dart';
 import 'package:zivybb/features/playback/presentation/now_playing_screen.dart';
 import 'package:zivybb/features/visualizer/application/visualizer_source_controller.dart';
+import 'package:zivybb/shared/widgets/gradient_app_bar.dart';
 
 import 'support/fake_playback.dart';
 
@@ -453,6 +454,88 @@ void main() {
 
         expect(t1, greaterThan(t0));
         expect(t2, greaterThan(t1));
+
+        await _teardown(tester);
+      },
+    );
+
+    testWidgets(
+      'places points in the AppBar and the seek bar below the board',
+      (tester) async {
+        final database = AppDatabase.connect(NativeDatabase.memory());
+        addTearDown(database.close);
+        final song = fakeSong(title: 'Synthwave');
+
+        await tester.pumpWidget(
+          wrap(
+            database: database,
+            playback: playingState(song),
+            bands: List<double>.filled(32, 0.4),
+          ),
+        );
+        await tester.pump();
+
+        // Points and difficulty badge live inside the GradientAppBar.
+        expect(
+          find.descendant(
+            of: find.byType(GradientAppBar),
+            matching: find.textContaining('Score 0'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byType(GradientAppBar),
+            matching: find.textContaining('Best 0'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byType(GradientAppBar),
+            matching: find.text('Medium'),
+          ),
+          findsOneWidget,
+        );
+
+        // Seek bar (Slider) is rendered below the board.
+        final sliderFinder = find.byType(Slider);
+        expect(sliderFinder, findsOneWidget);
+        final appBarBottom = tester
+            .getBottomLeft(find.byType(GradientAppBar))
+            .dy;
+        final sliderTop = tester.getTopLeft(sliderFinder).dy;
+        expect(sliderTop, greaterThan(appBarBottom));
+
+        await _teardown(tester);
+      },
+    );
+
+    testWidgets(
+      'does not spawn premature tiles while the song is just starting',
+      (tester) async {
+        final database = AppDatabase.connect(NativeDatabase.memory());
+        addTearDown(database.close);
+        final song = fakeSong();
+        await _seedSong(database, song);
+
+        await tester.pumpWidget(
+          wrap(
+            database: database,
+            playback: playingState(song),
+            bands: List<double>.filled(32, 0.0),
+          ),
+        );
+
+        // Pump 800ms of silent intro while capture is attached.
+        for (var i = 0; i < 16; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          expect(
+            _boardTiles(tester),
+            isEmpty,
+            reason: 'no beat tiles should appear during a silent track intro',
+          );
+        }
 
         await _teardown(tester);
       },

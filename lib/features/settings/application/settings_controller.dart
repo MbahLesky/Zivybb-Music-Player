@@ -79,6 +79,14 @@ final visualizerPlacementProvider = Provider.autoDispose<VisualizerPlacement>((
   return settings.visualizerPlacement;
 });
 
+/// Active Rhythm Mode difficulty. Not auto-disposing because the game board
+/// reads and listens to it across frames.
+final rhythmDifficultyProvider = Provider<RhythmDifficulty>((ref) {
+  final settings =
+      ref.watch(settingsStreamProvider).value ?? const AppSettings();
+  return settings.rhythmDifficulty;
+});
+
 /// Applies settings changes made from the Settings screen.
 class SettingsController extends Notifier<AsyncValue<void>> {
   @override
@@ -255,6 +263,14 @@ class SettingsController extends Notifier<AsyncValue<void>> {
     state = const AsyncValue.loading();
     state = await AsyncValue.guard(
       () => ref.read(settingsRepositoryProvider).setLibrarySourceFilter(filter),
+    );
+  }
+
+  Future<void> setRhythmDifficulty(RhythmDifficulty difficulty) async {
+    state = const AsyncValue.loading();
+    state = await AsyncValue.guard(
+      () =>
+          ref.read(settingsRepositoryProvider).setRhythmDifficulty(difficulty),
     );
   }
 }

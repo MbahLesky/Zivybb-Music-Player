@@ -5,6 +5,90 @@ import 'library_source_filter.dart';
 /// A user-forced light/dark choice that overrides the adaptive schedule.
 enum ThemeOverride { light, dark }
 
+/// Difficulty level for Rhythm Mode, controlling tile fall speed and beat
+/// detection density.
+enum RhythmDifficulty {
+  easy,
+  medium,
+  hard;
+
+  String get label => switch (this) {
+    RhythmDifficulty.easy => 'Easy',
+    RhythmDifficulty.medium => 'Medium',
+    RhythmDifficulty.hard => 'Hard',
+  };
+
+  String get description => switch (this) {
+    RhythmDifficulty.easy => 'Slower tiles and fewer beats — relaxed pace',
+    RhythmDifficulty.medium => 'Balanced tile speed and beat sensitivity',
+    RhythmDifficulty.hard => 'Faster tiles and fuller beat patterns',
+  };
+
+  /// How long a tile takes to fall from the top of the board to the hit line.
+  Duration get travelDuration => switch (this) {
+    RhythmDifficulty.easy => const Duration(milliseconds: 1650),
+    RhythmDifficulty.medium => const Duration(milliseconds: 1300),
+    RhythmDifficulty.hard => const Duration(milliseconds: 1000),
+  };
+
+  /// Minimum gap between two tiles in the same lane.
+  Duration get laneRefractory => switch (this) {
+    RhythmDifficulty.easy => const Duration(milliseconds: 380),
+    RhythmDifficulty.medium => const Duration(milliseconds: 260),
+    RhythmDifficulty.hard => const Duration(milliseconds: 180),
+  };
+
+  /// Minimum gap between tiles across any lanes.
+  Duration get globalRefractory => switch (this) {
+    RhythmDifficulty.easy => const Duration(milliseconds: 250),
+    RhythmDifficulty.medium => const Duration(milliseconds: 165),
+    RhythmDifficulty.hard => const Duration(milliseconds: 100),
+  };
+
+  /// Maximum simultaneous lanes that can trigger on a single beat frame.
+  int get maxLanesPerFrame => switch (this) {
+    RhythmDifficulty.easy => 1,
+    RhythmDifficulty.medium => 1,
+    RhythmDifficulty.hard => 2,
+  };
+
+  /// Minimum spectral-flux rise required to open a beat tile.
+  double get minimumFlux => switch (this) {
+    RhythmDifficulty.easy => 0.055,
+    RhythmDifficulty.medium => 0.038,
+    RhythmDifficulty.hard => 0.025,
+  };
+
+  /// Minimum absolute band energy required so silent intros and quiet ambient
+  /// passages do not spawn tiles.
+  double get minimumEnergy => switch (this) {
+    RhythmDifficulty.easy => 0.16,
+    RhythmDifficulty.medium => 0.12,
+    RhythmDifficulty.hard => 0.08,
+  };
+
+  /// Multiplier over the rolling median flux required for an onset.
+  double get thresholdMultiplier => switch (this) {
+    RhythmDifficulty.easy => 2.1,
+    RhythmDifficulty.medium => 1.8,
+    RhythmDifficulty.hard => 1.55,
+  };
+
+  /// Cap on simultaneous live tiles on the board.
+  int get maxLiveTiles => switch (this) {
+    RhythmDifficulty.easy => 10,
+    RhythmDifficulty.medium => 14,
+    RhythmDifficulty.hard => 20,
+  };
+
+  /// Base beat period when falling back to the simulated beat source.
+  Duration get simulatedBeatPeriod => switch (this) {
+    RhythmDifficulty.easy => const Duration(milliseconds: 680),
+    RhythmDifficulty.medium => const Duration(milliseconds: 560),
+    RhythmDifficulty.hard => const Duration(milliseconds: 460),
+  };
+}
+
 /// The wave visualizer's rendering style, user-selectable in Settings.
 enum VisualizerStyle {
   bars,
@@ -291,6 +375,7 @@ class AppSettings {
     this.realVisualizerEnabled = false,
     this.librarySourceFilter = const LibrarySourceFilter(),
     this.compactNowPlaying = false,
+    this.rhythmDifficulty = RhythmDifficulty.medium,
   });
 
   final bool adaptiveDarkModeEnabled;
@@ -334,6 +419,9 @@ class AppSettings {
   /// buttons. Everything the compact layout drops — shuffle, repeat, like,
   /// save to playlist — moves into the "more" sheet rather than going away.
   final bool compactNowPlaying;
+
+  /// Difficulty level for Rhythm Mode (tile fall speed and beat sensitivity).
+  final RhythmDifficulty rhythmDifficulty;
 
   /// The placement actually in force.
   ///
@@ -398,6 +486,7 @@ class AppSettings {
     bool? realVisualizerEnabled,
     LibrarySourceFilter? librarySourceFilter,
     bool? compactNowPlaying,
+    RhythmDifficulty? rhythmDifficulty,
   }) {
     return AppSettings(
       adaptiveDarkModeEnabled:
@@ -430,6 +519,7 @@ class AppSettings {
           realVisualizerEnabled ?? this.realVisualizerEnabled,
       librarySourceFilter: librarySourceFilter ?? this.librarySourceFilter,
       compactNowPlaying: compactNowPlaying ?? this.compactNowPlaying,
+      rhythmDifficulty: rhythmDifficulty ?? this.rhythmDifficulty,
     );
   }
 }

@@ -12,7 +12,7 @@ Zivybb combines dependable local playback with a highly customizable, mood-aware
 - **Queue & Lyrics:** slip tracks in with *Play next* or *Add to queue*, reorder or remove tracks, and view synchronized `.lrc` or custom lyrics with live line highlighting and tap-to-seek.
 - **Customization:** color themes, seven wave-visualizer styles with customizable colors, adaptive dark mode based on time of day.
 - **Visualizer:** simulated by default; opt into real audio reactivity in Theme Customization (see the note below).
-- **Smart features & Insights:** mood-based 30-second preview clips, auto-generated mood/energy playlists, multi-vibe **Vibe Blender** smart mix builder, **Listening Insights** dashboard (*Your Vibe Profile*, top songs/artists, Rhythm Mode leaderboard), and song discovery for deep cuts from known artists.
+- **Smart features & Insights:** mood-based 30-second preview clips, auto-generated mood/energy playlists, multi-vibe **Vibe Blender** smart mix builder, **Listening Insights** dashboard (*Your Vibe Profile*, top songs/artists, Rhythm Mode leaderboard), **Rhythm Mode** beat-reactive game with `Easy`/`Medium`/`Hard` difficulty levels, and song discovery for deep cuts from known artists.
 - **Library protection:** backup, restore, and export of playlists/favorites/settings, graceful handling of missing files, auto-detection and re-linking of relocated files.
 - **Tag editing:** edit song metadata (artist, album, title) directly in the app.
 - **Resume:** reopens on the track, position, and transport settings you left off with.

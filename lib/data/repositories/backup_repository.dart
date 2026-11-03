@@ -134,6 +134,7 @@ class BackupRepository {
         'libraryFolderOverrides': settings.librarySourceFilter
             .overridesToJson(),
         'compactNowPlaying': settings.compactNowPlaying,
+        'rhythmDifficulty': settings.rhythmDifficulty.name,
       },
       'equalizer': {
         // Only the hand-tuned curve. The built-in presets are defined in
@@ -500,6 +501,9 @@ class BackupRepository {
       ),
       compactNowPlaying:
           json['compactNowPlaying'] as bool? ?? current.compactNowPlaying,
+      rhythmDifficulty:
+          _enumByName(RhythmDifficulty.values, json['rhythmDifficulty']) ??
+          current.rhythmDifficulty,
     );
   }
 

@@ -357,6 +357,10 @@ class Settings extends Table {
   TextColumn get themeStyleName =>
       text().withDefault(const Constant('aurora'))();
 
+  /// The active Rhythm Mode difficulty — a `RhythmDifficulty` enum name.
+  TextColumn get rhythmDifficulty =>
+      text().withDefault(const Constant('medium'))();
+
   @override
   Set<Column> get primaryKey => {id};
 
@@ -394,7 +398,7 @@ class AppDatabase extends _$AppDatabase {
   // those versions, so the steps below are all guarded by what the database
   // actually contains, and v12 converges the two histories.
   @override
-  int get schemaVersion => 18;
+  int get schemaVersion => 19;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -640,6 +644,11 @@ class AppDatabase extends _$AppDatabase {
       if (from < 18) {
         if (!await _hasColumn(m, 'songs', 'lyrics')) {
           await m.addColumn(songs, songs.lyrics);
+        }
+      }
+      if (from < 19) {
+        if (!await _hasColumn(m, 'settings', 'rhythm_difficulty')) {
+          await m.addColumn(settings, settings.rhythmDifficulty);
         }
       }
     },

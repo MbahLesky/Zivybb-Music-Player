@@ -172,13 +172,17 @@ class AudioVisualizerBridge(messenger: BinaryMessenger) :
                 peak = max(peak, hypot(real.toDouble(), imaginary.toDouble()))
             }
 
-            // Magnitudes are roughly 0..128 per component but heavily
-            // bottom-weighted, so a decibel-ish curve is what makes the
-            // result look like the music instead of a flat line with spikes.
-            val normalized = if (peak <= 0.0) {
+            // Magnitudes are roughly 0..128 per component. Gate out the 1-2 LSB
+            // quantization noise floor (peak <= 3.0) so silent intros and pauses
+            // stay at 0.0 instead of flickering up to ~20%, and apply a gentle
+            // power curve so quiet songs stay low while loud beats reach 1.0.
+            val noiseFloor = 3.0
+            val normalized = if (peak <= noiseFloor) {
                 0.0
             } else {
-                (ln(peak) / ln(128.0)).coerceIn(0.0, 1.0)
+                (ln(peak / noiseFloor) / ln(128.0 / noiseFloor))
+                    .coerceIn(0.0, 1.0)
+                    .pow(1.25)
             }
             bands[band] = normalized
         }

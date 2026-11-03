@@ -180,6 +180,7 @@ class RhythmTilePainter extends CustomPainter {
         sustain: tile.sustain,
         travelMs: tile.travelMs,
         hitLineY: hitLineY,
+        level: tile.level,
       );
       // The tile hangs above its head: the head is the edge that meets the
       // hit line, so the body trails behind it.

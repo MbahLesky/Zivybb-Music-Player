@@ -39,10 +39,11 @@ class GameTile {
 /// tested without a canvas.
 abstract final class TileGeometry {
   /// Default time a tile takes to fall from the top to the hit line.
-  static const defaultTravel = Duration(milliseconds: 900);
+  static const defaultTravel = Duration(milliseconds: 1300);
 
-  /// Shortest a tile may be drawn, so even a clipped stab stays thumb-sized.
-  static const minimumLengthPx = 48.0;
+  /// Shortest a tile may be drawn, so even a soft beat stays thumb-sized while
+  /// reading clearly shorter than a loud beat.
+  static const minimumLengthPx = 36.0;
 
   /// Where the tile's leading edge sits now. Equals [hitLineY] exactly at
   /// `hitMs`, above it before, below it after.
@@ -57,15 +58,20 @@ abstract final class TileGeometry {
     return hitLineY - (remaining / travelMs) * hitLineY;
   }
 
-  /// Tile length, taken straight from the beat's sustain so a held note reads
-  /// as a long tile and a stab as a short one.
+  /// Tile length, driven by both the beat's [sustain] and its audio [level] so
+  /// quiet/low-beat songs produce shorter tiles while loud/sustained beats
+  /// produce longer tiles.
   static double lengthPx({
     required Duration sustain,
     required double travelMs,
     required double hitLineY,
+    double level = 1.0,
   }) {
     if (travelMs <= 0 || hitLineY <= 0) return minimumLengthPx;
-    final proportional = sustain.inMilliseconds / travelMs * hitLineY;
+    final safeLevel = level.isFinite ? level.clamp(0.0, 1.0) : 0.5;
+    final proportional =
+        (sustain.inMilliseconds / travelMs * hitLineY) *
+        (0.55 + 0.45 * safeLevel);
     return proportional < minimumLengthPx ? minimumLengthPx : proportional;
   }
 
@@ -89,8 +95,8 @@ abstract final class TileGeometry {
   static Duration quantiseTravel(
     Duration preferred,
     Duration? beatPeriod, {
-    Duration minimum = const Duration(milliseconds: 450),
-    Duration maximum = const Duration(milliseconds: 1600),
+    Duration minimum = const Duration(milliseconds: 650),
+    Duration maximum = const Duration(milliseconds: 1950),
   }) {
     if (beatPeriod == null || beatPeriod <= Duration.zero) return preferred;
     final periodMs = beatPeriod.inMilliseconds;

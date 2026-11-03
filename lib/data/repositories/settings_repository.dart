@@ -242,6 +242,17 @@ class SettingsRepository {
     );
   }
 
+  Future<void> setRhythmDifficulty(RhythmDifficulty difficulty) {
+    return _upsert(
+      SettingsCompanion.insert(
+        id: Settings.singletonId,
+        rhythmDifficulty: Value(difficulty.name),
+      ),
+      onConflict: (_) =>
+          SettingsCompanion(rhythmDifficulty: Value(difficulty.name)),
+    );
+  }
+
   /// Writes the whole [LibrarySourceFilter] at once. Its three parts are always
   /// changed together from the Library Sources screen, and each write kicks
   /// off a rescan — one write means one rescan.
@@ -308,6 +319,7 @@ class SettingsRepository {
         settings.librarySourceFilter.overridesToJson(),
       ),
       compactNowPlaying: Value(settings.compactNowPlaying),
+      rhythmDifficulty: Value(settings.rhythmDifficulty.name),
     );
     return _upsert(row, onConflict: (_) => row);
   }
@@ -321,6 +333,13 @@ class SettingsRepository {
       if (placement.name == name) return placement;
     }
     return VisualizerPlacement.belowControls;
+  }
+
+  static RhythmDifficulty _difficultyFrom(String name) {
+    for (final difficulty in RhythmDifficulty.values) {
+      if (difficulty.name == name) return difficulty;
+    }
+    return RhythmDifficulty.medium;
   }
 
   Future<void> _upsert(
@@ -363,6 +382,7 @@ class SettingsRepository {
       realVisualizerEnabled: row.realVisualizerEnabled,
       librarySourceFilter: _librarySourceFilterFrom(row),
       compactNowPlaying: row.compactNowPlaying,
+      rhythmDifficulty: _difficultyFrom(row.rhythmDifficulty),
     );
   }
 

@@ -4,7 +4,7 @@ This document tracks all active, upcoming, and completed tasks for Zivybb. Every
 
 ---
 
-## Active Milestone: v1.6.x – v1.12.x Feature Additions
+## Active Milestone: v1.6.x – v1.13.x Feature Additions & Refinements
 
 ### Tasks Overview
 
@@ -17,6 +17,7 @@ This document tracks all active, upcoming, and completed tasks for Zivybb. Every
 | 5 | Multi-Vibe Smart Mix Builder ("Vibe Blender") | [Completed] | Feature (Minor) | `1.10.0+26` | Added `VibeBlenderSheet` (`blendVibeSongs`) on `PlaylistListScreen` to combine multiple vibes (`ANY`/`ALL`, exclude vibes, liked filter) and play, shuffle, or save as a playlist. |
 | 6 | Listening Stats & "Your Vibe Wrapped" Insights Dashboard | [Completed] | Feature (Minor) | `1.11.0+27` | Added `ListeningStatsScreen` (`computeListeningStats`) and `GameScoreRepository.watchTopScores` showing total plays, listening duration, vibe profile bars, top songs/artists, and Rhythm Mode high scores. |
 | 7 | Android Home Screen Media Widget (`TODO 2`) | [Completed] | Feature (Minor) | `1.12.0+28` | Added `ZivybbHomeWidgetProvider`, `HomeWidgetService`, XML layout/provider resources, and `ZivybbAudioHandler` sync (`DONE 2` in `lib/main.dart`). |
+| 8 | Rhythm Mode Overhaul: Difficulty Levels, AppBar Points, Bottom Seek Bar & Beat-Energy Sync | [Completed] | Feature & Fix (Minor) | `1.13.0+29` | Added `RhythmDifficulty` (`Easy`, `Medium`, `Hard`, SQLite schema v19), moved points/combo into `RhythmGameScreen` AppBar, added bottom seek bar, gated silent intro FFT noise in `AudioVisualizerBridge.kt` & `BeatDetector`, and scaled tile count/height to track beat energy. |
 
 ---
 

@@ -10,6 +10,26 @@ The 1.0.0 and 1.1.0 sections below are reconstructed from git history — the ve
 number was not maintained per-change before this policy existed, so they summarise a
 range of work rather than a single release.
 
+## 1.13.0 — 2026-11-03
+
+### Added
+- **Rhythm Mode difficulty levels (`Easy`, `Medium`, `Hard`).**
+  Added `RhythmDifficulty` to `AppSettings` and SQLite `Settings` (schema v19), configurable in
+  `SettingsScreen` (*Playback → Rhythm game difficulty*) and directly from `RhythmGameScreen`'s
+  app bar. Scales tile fall speed (`1650ms` / `1300ms` / `1000ms`), beat refractory windows,
+  onset thresholds, and maximum concurrent tiles.
+- **Seek bar and AppBar score header in Rhythm Mode (`RhythmGameScreen`).**
+  Moved live points (`Score`, `Best`, `NEW BEST!`, and `Combo`) into `RhythmGameScreen`'s
+  `GradientAppBar` alongside a quick-select difficulty badge, and added a bottom `_RhythmSeekBar`
+  with current/total time labels and scrubbing below the game board.
+
+### Fixed
+- **Rhythm Mode beat and sound energy synchronization.**
+  Gated out 1–2 LSB FFT quantization noise in `AudioVisualizerBridge.kt` and added `minimumEnergy`
+  and energy-scaled refractory windows in `BeatDetector` and `SimulatedBeatSource` so silent
+  track intros never spawn premature tiles and low-beat/quiet songs produce fewer, shorter tiles
+  than high-beat/loud songs.
+
 ## 1.12.0 — 2026-11-03
 
 ### Added

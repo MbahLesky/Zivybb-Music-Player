@@ -55,12 +55,13 @@ class BeatEvent {
 class BeatDetectorConfig {
   const BeatDetectorConfig({
     this.laneBandEdges = defaultLaneEdges,
-    this.thresholdMultiplier = 2.0,
-    this.minimumFlux = 0.012,
+    this.thresholdMultiplier = 1.8,
+    this.minimumFlux = 0.038,
+    this.minimumEnergy = 0.12,
     this.fluxWindow = 40,
-    this.laneRefractory = const Duration(milliseconds: 150),
-    this.globalRefractory = const Duration(milliseconds: 70),
-    this.minSustain = const Duration(milliseconds: 90),
+    this.laneRefractory = const Duration(milliseconds: 260),
+    this.globalRefractory = const Duration(milliseconds: 165),
+    this.minSustain = const Duration(milliseconds: 65),
     this.maxSustain = const Duration(milliseconds: 500),
     this.sustainDropRatio = 0.55,
     this.maxLanesPerFrame = 2,
@@ -77,6 +78,10 @@ class BeatDetectorConfig {
   final List<int> laneBandEdges;
   final double thresholdMultiplier;
   final double minimumFlux;
+
+  /// Minimum average band level a lane must reach before an onset can open, so
+  /// silent intros and quiet ambient passages do not trigger beat tiles.
+  final double minimumEnergy;
   final int fluxWindow;
   final Duration laneRefractory;
   final Duration globalRefractory;
@@ -89,22 +94,38 @@ class BeatDetectorConfig {
 
   int get laneCount => laneBandEdges.length - 1;
 
-  /// Reads the gameplay knobs out of the user's visualizer tuning.
+  /// Reads the gameplay knobs out of the user's visualizer tuning and
+  /// selected [difficulty].
   ///
   /// Sensitivity lowers the bar an onset has to clear, so a more sensitive
   /// visualizer gives a busier board. Responsiveness shortens the refractory
   /// and the memory window, so a twitchy visualizer gives a twitchier game.
   /// Contrast and floor are not used here — they shape [BeatEvent.level],
   /// which is appearance only.
-  factory BeatDetectorConfig.from(VisualizerTuning tuning) {
+  factory BeatDetectorConfig.from(
+    VisualizerTuning tuning, {
+    RhythmDifficulty difficulty = RhythmDifficulty.medium,
+  }) {
     final safe = tuning.clamped();
     final responsiveness = safe.responsiveness;
+    final baseRefractoryMs = difficulty.laneRefractory.inMilliseconds;
+    final minRefractoryMs = (baseRefractoryMs * 0.72).round();
+    final maxRefractoryMs = (baseRefractoryMs * 1.28).round();
     return BeatDetectorConfig(
-      thresholdMultiplier: (2.0 / safe.sensitivity).clamp(0.9, 3.2),
+      thresholdMultiplier: (difficulty.thresholdMultiplier / safe.sensitivity)
+          .clamp(0.9, 3.4),
+      minimumFlux: difficulty.minimumFlux,
+      minimumEnergy: difficulty.minimumEnergy,
       fluxWindow: _lerpInt(61, 25, responsiveness),
       laneRefractory: Duration(
-        milliseconds: _lerpInt(200, 110, responsiveness),
+        milliseconds: _lerpInt(
+          maxRefractoryMs,
+          minRefractoryMs,
+          responsiveness,
+        ),
       ),
+      globalRefractory: difficulty.globalRefractory,
+      maxLanesPerFrame: difficulty.maxLanesPerFrame,
       tuning: safe,
     );
   }
@@ -197,22 +218,31 @@ class BeatDetector {
       if (!decayed && held < _config.maxSustain) continue;
 
       _lanes[lane].open = null;
+      final energyScale = 0.45 + 0.55 * open.peakLevel.clamp(0.0, 1.0);
+      final scaledHeld = Duration(
+        microseconds: (held.inMicroseconds * energyScale).round(),
+      );
       events.add(
         BeatEvent(
           lane: lane,
           position: open.startedAt,
-          sustain: held < _config.minSustain
+          sustain: scaledHeld < _config.minSustain
               ? _config.minSustain
-              : (held > _config.maxSustain ? _config.maxSustain : held),
-          strength: open.strength,
-          level: open.shapedLevel,
+              : (scaledHeld > _config.maxSustain
+                    ? _config.maxSustain
+                    : scaledHeld),
+          strength: (open.strength * (0.5 + 0.5 * open.peakLevel)).clamp(
+            0.0,
+            1.0,
+          ),
+          level: shapeLevel(open.peakLevel, _config.tuning),
         ),
       );
     }
     return events;
   }
 
-  /// Opens onsets on lanes whose flux clears the adaptive threshold.
+  /// Opens onsets on lanes whose flux and energy clear the adaptive threshold.
   void _openOnsets(
     List<double> bands,
     List<double> previous,
@@ -222,6 +252,7 @@ class BeatDetector {
 
     for (var lane = 0; lane < _lanes.length; lane++) {
       final state = _lanes[lane];
+      final level = _laneEnergy(bands, lane);
       final flux = _laneFlux(bands, previous, lane);
       final threshold = math.max(
         _config.minimumFlux,
@@ -230,29 +261,47 @@ class BeatDetector {
       state.pushFlux(flux, _config.fluxWindow);
 
       if (state.open != null) continue;
+      if (level < _config.minimumEnergy) continue;
       if (flux <= threshold) continue;
 
+      // Low-energy beats wait longer before firing again, so quiet/low-beat
+      // tracks naturally produce fewer tiles than loud, driving tracks.
+      final quietCooldownScale = 1.0 + (0.50 - level).clamp(0.0, 0.38) * 1.6;
+      final effectiveLaneRefractory = Duration(
+        microseconds:
+            (_config.laneRefractory.inMicroseconds * quietCooldownScale)
+                .round(),
+      );
       final lastOnset = state.lastOnsetAt;
-      if (lastOnset != null && position - lastOnset < _config.laneRefractory) {
+      if (lastOnset != null && position - lastOnset < effectiveLaneRefractory) {
         continue;
       }
-      candidates.add(_Candidate(lane, flux - threshold, flux / threshold));
+      candidates.add(
+        _Candidate(lane, flux - threshold, flux / threshold, level),
+      );
     }
     if (candidates.isEmpty) return;
+
+    candidates.sort((a, b) => b.margin.compareTo(a.margin));
+    final bestLevel = candidates.first.level;
+    final globalQuietScale = 1.0 + (0.50 - bestLevel).clamp(0.0, 0.38) * 1.5;
+    final effectiveGlobalRefractory = Duration(
+      microseconds:
+          (_config.globalRefractory.inMicroseconds * globalQuietScale).round(),
+    );
 
     // One kick drum smears energy across every band. Without a global gate it
     // would light all four lanes at once, which is unplayable and doesn't
     // reflect the music either.
     final lastGlobal = _lastGlobalOnset;
     if (lastGlobal != null &&
-        position - lastGlobal < _config.globalRefractory) {
+        position - lastGlobal < effectiveGlobalRefractory) {
       return;
     }
 
-    candidates.sort((a, b) => b.margin.compareTo(a.margin));
     final taken = candidates.take(_config.maxLanesPerFrame);
     for (final candidate in taken) {
-      final level = _laneEnergy(bands, candidate.lane);
+      final level = candidate.level;
       _lanes[candidate.lane]
         ..lastOnsetAt = position
         ..open = _OpenOnset(
@@ -316,10 +365,11 @@ double shapeLevel(double value, VisualizerTuning tuning) {
 }
 
 class _Candidate {
-  const _Candidate(this.lane, this.margin, this.ratio);
+  const _Candidate(this.lane, this.margin, this.ratio, this.level);
   final int lane;
   final double margin;
   final double ratio;
+  final double level;
 }
 
 class _OpenOnset {

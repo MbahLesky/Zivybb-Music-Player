@@ -58,7 +58,7 @@ This document lists every screen in Version 1 of Zivybb, its purpose, key UI ele
 
 ### 11. Settings Screen
 - **Purpose:** Central hub for app configuration.
-- **Key elements:** Theme/color customization, adaptive dark mode toggle, visualizer color settings, library sources, backup & restore entry point, about/version info.
+- **Key elements:** Theme/color customization, adaptive dark mode toggle, playback settings (crossfade, seek step, equalizer, and Rhythm Mode difficulty: `Easy` / `Medium` / `Hard`), visualizer color settings, library sources, backup & restore entry point, about/version info.
 - **Navigates to:** Theme Customization, Library Sources, Backup & Restore.
 
 ### 11a. Library Sources Screen

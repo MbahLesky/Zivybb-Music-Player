@@ -79,13 +79,13 @@ class SettingsScreen extends ConsumerWidget {
                   context: context,
                   icon: Icons.play_circle_outline,
                   title: 'Playback',
-                  description: 'Crossfade, seek step, and equalizer',
+                  description: 'Crossfade, seek step, equalizer, and rhythm',
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (_) => const SettingsSectionScreen(
                         title: 'Playback',
                         description:
-                            'Adjust how tracks transition and how audio is shaped.',
+                            'Adjust how tracks transition, how audio is shaped, and rhythm game pace.',
                         child: _PlaybackSection(),
                       ),
                     ),
@@ -312,6 +312,27 @@ class _PlaybackSection extends ConsumerWidget {
             selected: {settings.seekStep.inSeconds},
             onSelectionChanged: (selection) =>
                 controller.setSeekStep(Duration(seconds: selection.first)),
+          ),
+        ),
+        const SizedBox(height: 8),
+        ListTile(
+          leading: const Icon(Icons.videogame_asset_outlined),
+          title: const Text('Rhythm game difficulty'),
+          subtitle: Text(settings.rhythmDifficulty.description),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: SegmentedButton<RhythmDifficulty>(
+            segments: [
+              for (final difficulty in RhythmDifficulty.values)
+                ButtonSegment(
+                  value: difficulty,
+                  label: Text(difficulty.label),
+                ),
+            ],
+            selected: {settings.rhythmDifficulty},
+            onSelectionChanged: (selection) =>
+                controller.setRhythmDifficulty(selection.first),
           ),
         ),
         const SizedBox(height: 8),
