@@ -10,6 +10,15 @@ The 1.0.0 and 1.1.0 sections below are reconstructed from git history — the ve
 number was not maintained per-change before this policy existed, so they summarise a
 range of work rather than a single release.
 
+## 1.5.6 — 2026-11-03
+
+### Fixed
+- **Theme family selection (`AppThemeStyle`) resetting to Aurora on app restart.**
+  `appThemeStyleProvider` previously held an in-memory `StateProvider` without writing to
+  SQLite. Added `theme_style_name` to the `settings` table (schema v17), wired
+  `SettingsRepository.setThemeStyleName`, `replaceAll`, and `BackupRepository` serialization,
+  and derived `appThemeStyleProvider` from the persisted settings stream.
+
 ## 1.5.5 — 2026-11-03
 
 ### Fixed

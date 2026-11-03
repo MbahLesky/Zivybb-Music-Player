@@ -3290,6 +3290,18 @@ class $SettingsTable extends Settings
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _themeStyleNameMeta = const VerificationMeta(
+    'themeStyleName',
+  );
+  @override
+  late final GeneratedColumn<String> themeStyleName = GeneratedColumn<String>(
+    'theme_style_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('aurora'),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -3318,6 +3330,7 @@ class $SettingsTable extends Settings
     minimumTrackSeconds,
     libraryFolderOverridesJson,
     compactNowPlaying,
+    themeStyleName,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -3561,6 +3574,15 @@ class $SettingsTable extends Settings
         ),
       );
     }
+    if (data.containsKey('theme_style_name')) {
+      context.handle(
+        _themeStyleNameMeta,
+        themeStyleName.isAcceptableOrUnknown(
+          data['theme_style_name']!,
+          _themeStyleNameMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -3674,6 +3696,10 @@ class $SettingsTable extends Settings
         DriftSqlType.bool,
         data['${effectivePrefix}compact_now_playing'],
       )!,
+      themeStyleName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}theme_style_name'],
+      )!,
     );
   }
 
@@ -3742,6 +3768,9 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
   /// Show the stripped-back Now Playing layout — artwork, title, and the
   /// three transport buttons.
   final bool compactNowPlaying;
+
+  /// The active visual theme family — an `AppThemeStyle` enum name.
+  final String themeStyleName;
   const SettingsRow({
     required this.id,
     required this.adaptiveDarkModeEnabled,
@@ -3769,6 +3798,7 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
     required this.minimumTrackSeconds,
     required this.libraryFolderOverridesJson,
     required this.compactNowPlaying,
+    required this.themeStyleName,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -3819,6 +3849,7 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
       libraryFolderOverridesJson,
     );
     map['compact_now_playing'] = Variable<bool>(compactNowPlaying);
+    map['theme_style_name'] = Variable<String>(themeStyleName);
     return map;
   }
 
@@ -3854,6 +3885,7 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
       minimumTrackSeconds: Value(minimumTrackSeconds),
       libraryFolderOverridesJson: Value(libraryFolderOverridesJson),
       compactNowPlaying: Value(compactNowPlaying),
+      themeStyleName: Value(themeStyleName),
     );
   }
 
@@ -3923,6 +3955,7 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
         json['libraryFolderOverridesJson'],
       ),
       compactNowPlaying: serializer.fromJson<bool>(json['compactNowPlaying']),
+      themeStyleName: serializer.fromJson<String>(json['themeStyleName']),
     );
   }
   @override
@@ -3973,6 +4006,7 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
         libraryFolderOverridesJson,
       ),
       'compactNowPlaying': serializer.toJson<bool>(compactNowPlaying),
+      'themeStyleName': serializer.toJson<String>(themeStyleName),
     };
   }
 
@@ -4003,6 +4037,7 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
     int? minimumTrackSeconds,
     String? libraryFolderOverridesJson,
     bool? compactNowPlaying,
+    String? themeStyleName,
   }) => SettingsRow(
     id: id ?? this.id,
     adaptiveDarkModeEnabled:
@@ -4042,6 +4077,7 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
     libraryFolderOverridesJson:
         libraryFolderOverridesJson ?? this.libraryFolderOverridesJson,
     compactNowPlaying: compactNowPlaying ?? this.compactNowPlaying,
+    themeStyleName: themeStyleName ?? this.themeStyleName,
   );
   SettingsRow copyWithCompanion(SettingsCompanion data) {
     return SettingsRow(
@@ -4121,6 +4157,9 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
       compactNowPlaying: data.compactNowPlaying.present
           ? data.compactNowPlaying.value
           : this.compactNowPlaying,
+      themeStyleName: data.themeStyleName.present
+          ? data.themeStyleName.value
+          : this.themeStyleName,
     );
   }
 
@@ -4152,7 +4191,8 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
           ..write('autoExcludeNonMusicFolders: $autoExcludeNonMusicFolders, ')
           ..write('minimumTrackSeconds: $minimumTrackSeconds, ')
           ..write('libraryFolderOverridesJson: $libraryFolderOverridesJson, ')
-          ..write('compactNowPlaying: $compactNowPlaying')
+          ..write('compactNowPlaying: $compactNowPlaying, ')
+          ..write('themeStyleName: $themeStyleName')
           ..write(')'))
         .toString();
   }
@@ -4185,6 +4225,7 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
     minimumTrackSeconds,
     libraryFolderOverridesJson,
     compactNowPlaying,
+    themeStyleName,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -4216,7 +4257,8 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
           other.autoExcludeNonMusicFolders == this.autoExcludeNonMusicFolders &&
           other.minimumTrackSeconds == this.minimumTrackSeconds &&
           other.libraryFolderOverridesJson == this.libraryFolderOverridesJson &&
-          other.compactNowPlaying == this.compactNowPlaying);
+          other.compactNowPlaying == this.compactNowPlaying &&
+          other.themeStyleName == this.themeStyleName);
 }
 
 class SettingsCompanion extends UpdateCompanion<SettingsRow> {
@@ -4246,6 +4288,7 @@ class SettingsCompanion extends UpdateCompanion<SettingsRow> {
   final Value<int> minimumTrackSeconds;
   final Value<String> libraryFolderOverridesJson;
   final Value<bool> compactNowPlaying;
+  final Value<String> themeStyleName;
   final Value<int> rowid;
   const SettingsCompanion({
     this.id = const Value.absent(),
@@ -4274,6 +4317,7 @@ class SettingsCompanion extends UpdateCompanion<SettingsRow> {
     this.minimumTrackSeconds = const Value.absent(),
     this.libraryFolderOverridesJson = const Value.absent(),
     this.compactNowPlaying = const Value.absent(),
+    this.themeStyleName = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   SettingsCompanion.insert({
@@ -4303,6 +4347,7 @@ class SettingsCompanion extends UpdateCompanion<SettingsRow> {
     this.minimumTrackSeconds = const Value.absent(),
     this.libraryFolderOverridesJson = const Value.absent(),
     this.compactNowPlaying = const Value.absent(),
+    this.themeStyleName = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id);
   static Insertable<SettingsRow> custom({
@@ -4332,6 +4377,7 @@ class SettingsCompanion extends UpdateCompanion<SettingsRow> {
     Expression<int>? minimumTrackSeconds,
     Expression<String>? libraryFolderOverridesJson,
     Expression<bool>? compactNowPlaying,
+    Expression<String>? themeStyleName,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -4378,6 +4424,7 @@ class SettingsCompanion extends UpdateCompanion<SettingsRow> {
       if (libraryFolderOverridesJson != null)
         'library_folder_overrides_json': libraryFolderOverridesJson,
       if (compactNowPlaying != null) 'compact_now_playing': compactNowPlaying,
+      if (themeStyleName != null) 'theme_style_name': themeStyleName,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -4409,6 +4456,7 @@ class SettingsCompanion extends UpdateCompanion<SettingsRow> {
     Value<int>? minimumTrackSeconds,
     Value<String>? libraryFolderOverridesJson,
     Value<bool>? compactNowPlaying,
+    Value<String>? themeStyleName,
     Value<int>? rowid,
   }) {
     return SettingsCompanion(
@@ -4449,6 +4497,7 @@ class SettingsCompanion extends UpdateCompanion<SettingsRow> {
       libraryFolderOverridesJson:
           libraryFolderOverridesJson ?? this.libraryFolderOverridesJson,
       compactNowPlaying: compactNowPlaying ?? this.compactNowPlaying,
+      themeStyleName: themeStyleName ?? this.themeStyleName,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -4558,6 +4607,9 @@ class SettingsCompanion extends UpdateCompanion<SettingsRow> {
     if (compactNowPlaying.present) {
       map['compact_now_playing'] = Variable<bool>(compactNowPlaying.value);
     }
+    if (themeStyleName.present) {
+      map['theme_style_name'] = Variable<String>(themeStyleName.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -4593,6 +4645,7 @@ class SettingsCompanion extends UpdateCompanion<SettingsRow> {
           ..write('minimumTrackSeconds: $minimumTrackSeconds, ')
           ..write('libraryFolderOverridesJson: $libraryFolderOverridesJson, ')
           ..write('compactNowPlaying: $compactNowPlaying, ')
+          ..write('themeStyleName: $themeStyleName, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -7077,6 +7130,7 @@ typedef $$SettingsTableCreateCompanionBuilder =
       Value<int> minimumTrackSeconds,
       Value<String> libraryFolderOverridesJson,
       Value<bool> compactNowPlaying,
+      Value<String> themeStyleName,
       Value<int> rowid,
     });
 typedef $$SettingsTableUpdateCompanionBuilder =
@@ -7107,6 +7161,7 @@ typedef $$SettingsTableUpdateCompanionBuilder =
       Value<int> minimumTrackSeconds,
       Value<String> libraryFolderOverridesJson,
       Value<bool> compactNowPlaying,
+      Value<String> themeStyleName,
       Value<int> rowid,
     });
 
@@ -7246,6 +7301,11 @@ class $$SettingsTableFilterComposer
 
   ColumnFilters<bool> get compactNowPlaying => $composableBuilder(
     column: $table.compactNowPlaying,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get themeStyleName => $composableBuilder(
+    column: $table.themeStyleName,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -7388,6 +7448,11 @@ class $$SettingsTableOrderingComposer
     column: $table.compactNowPlaying,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get themeStyleName => $composableBuilder(
+    column: $table.themeStyleName,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$SettingsTableAnnotationComposer
@@ -7526,6 +7591,11 @@ class $$SettingsTableAnnotationComposer
     column: $table.compactNowPlaying,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get themeStyleName => $composableBuilder(
+    column: $table.themeStyleName,
+    builder: (column) => column,
+  );
 }
 
 class $$SettingsTableTableManager
@@ -7585,6 +7655,7 @@ class $$SettingsTableTableManager
                 Value<int> minimumTrackSeconds = const Value.absent(),
                 Value<String> libraryFolderOverridesJson = const Value.absent(),
                 Value<bool> compactNowPlaying = const Value.absent(),
+                Value<String> themeStyleName = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SettingsCompanion(
                 id: id,
@@ -7613,6 +7684,7 @@ class $$SettingsTableTableManager
                 minimumTrackSeconds: minimumTrackSeconds,
                 libraryFolderOverridesJson: libraryFolderOverridesJson,
                 compactNowPlaying: compactNowPlaying,
+                themeStyleName: themeStyleName,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -7643,6 +7715,7 @@ class $$SettingsTableTableManager
                 Value<int> minimumTrackSeconds = const Value.absent(),
                 Value<String> libraryFolderOverridesJson = const Value.absent(),
                 Value<bool> compactNowPlaying = const Value.absent(),
+                Value<String> themeStyleName = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SettingsCompanion.insert(
                 id: id,
@@ -7671,6 +7744,7 @@ class $$SettingsTableTableManager
                 minimumTrackSeconds: minimumTrackSeconds,
                 libraryFolderOverridesJson: libraryFolderOverridesJson,
                 compactNowPlaying: compactNowPlaying,
+                themeStyleName: themeStyleName,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

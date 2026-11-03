@@ -35,9 +35,14 @@ final themeSeedColorProvider = Provider.autoDispose<Color>((ref) {
   return colorFromHex(settings.themeSeedColorHex);
 });
 
-final appThemeStyleProvider = StateProvider<AppThemeStyle>(
-  (ref) => AppThemeStyle.aurora,
-);
+final appThemeStyleProvider = Provider.autoDispose<AppThemeStyle>((ref) {
+  final settings =
+      ref.watch(settingsStreamProvider).value ?? const AppSettings();
+  for (final style in AppThemeStyle.values) {
+    if (style.name == settings.themeStyleName) return style;
+  }
+  return AppThemeStyle.aurora;
+});
 
 /// The wave visualizer's color, derived from the user's choice.
 final visualizerColorProvider = Provider.autoDispose<Color>((ref) {
@@ -115,8 +120,10 @@ class SettingsController extends Notifier<AsyncValue<void>> {
   }
 
   Future<void> setAppThemeStyle(AppThemeStyle style) async {
-    ref.read(appThemeStyleProvider.notifier).state = style;
-    state = const AsyncValue.data(null);
+    state = const AsyncValue.loading();
+    state = await AsyncValue.guard(
+      () => ref.read(settingsRepositoryProvider).setThemeStyleName(style.name),
+    );
   }
 
   Future<void> setCrossfadeEnabled(bool enabled) async {

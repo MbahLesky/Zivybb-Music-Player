@@ -1,6 +1,11 @@
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zivybb/core/theme/app_theme.dart';
+import 'package:zivybb/data/datasources/app_database.dart';
+import 'package:zivybb/data/repositories/settings_repository.dart';
+import 'package:zivybb/features/settings/application/settings_controller.dart';
 
 void main() {
   test('buildAppTheme returns a glassy theme for each supported style', () {
@@ -48,4 +53,26 @@ void main() {
     expect(palette!.surfaceOpacity, greaterThan(0));
     expect(palette.blurSigma, greaterThan(0));
   });
+
+  test(
+    'selected AppThemeStyle persists in SQLite settings across reads',
+    () async {
+      final database = AppDatabase.connect(NativeDatabase.memory());
+      addTearDown(database.close);
+      final repo = SettingsRepository(database: database);
+
+      expect((await repo.currentSettings()).themeStyleName, 'aurora');
+
+      await repo.setThemeStyleName(AppThemeStyle.midnight.name);
+      expect((await repo.currentSettings()).themeStyleName, 'midnight');
+
+      final container = ProviderContainer(
+        overrides: [appDatabaseProvider.overrideWithValue(database)],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(settingsStreamProvider.future);
+      expect(container.read(appThemeStyleProvider), AppThemeStyle.midnight);
+    },
+  );
 }

@@ -349,6 +349,10 @@ class Settings extends Table {
   BoolColumn get compactNowPlaying =>
       boolean().withDefault(const Constant(false))();
 
+  /// The active visual theme family — an `AppThemeStyle` enum name.
+  TextColumn get themeStyleName =>
+      text().withDefault(const Constant('aurora'))();
+
   @override
   Set<Column> get primaryKey => {id};
 
@@ -386,7 +390,7 @@ class AppDatabase extends _$AppDatabase {
   // those versions, so the steps below are all guarded by what the database
   // actually contains, and v12 converges the two histories.
   @override
-  int get schemaVersion => 16;
+  int get schemaVersion => 17;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -621,6 +625,11 @@ class AppDatabase extends _$AppDatabase {
         }
         if (!await _hasColumn(m, 'settings', 'compact_now_playing')) {
           await m.addColumn(settings, settings.compactNowPlaying);
+        }
+      }
+      if (from < 17) {
+        if (!await _hasColumn(m, 'settings', 'theme_style_name')) {
+          await m.addColumn(settings, settings.themeStyleName);
         }
       }
     },

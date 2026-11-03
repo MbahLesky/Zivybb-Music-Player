@@ -68,6 +68,16 @@ class SettingsRepository {
     );
   }
 
+  Future<void> setThemeStyleName(String styleName) {
+    return _upsert(
+      SettingsCompanion.insert(
+        id: Settings.singletonId,
+        themeStyleName: Value(styleName),
+      ),
+      onConflict: (_) => SettingsCompanion(themeStyleName: Value(styleName)),
+    );
+  }
+
   Future<void> setCrossfadeEnabled(bool enabled) {
     return _upsert(
       SettingsCompanion.insert(
@@ -270,6 +280,7 @@ class SettingsRepository {
       manualThemeOverride: Value(settings.manualThemeOverride?.name),
       themeSeedColorHex: Value(settings.themeSeedColorHex),
       visualizerColorHex: Value(settings.visualizerColorHex),
+      themeStyleName: Value(settings.themeStyleName),
       crossfadeEnabled: Value(settings.crossfadeEnabled),
       crossfadeDurationMs: Value(settings.crossfadeDuration.inMilliseconds),
       currentEqualizerPresetId: Value(settings.currentEqualizerPresetId),
@@ -330,6 +341,7 @@ class SettingsRepository {
           : ThemeOverride.values.byName(row.manualThemeOverride!),
       themeSeedColorHex: row.themeSeedColorHex,
       visualizerColorHex: row.visualizerColorHex,
+      themeStyleName: row.themeStyleName,
       crossfadeEnabled: row.crossfadeEnabled,
       crossfadeDuration: Duration(milliseconds: row.crossfadeDurationMs),
       currentEqualizerPresetId: row.currentEqualizerPresetId,

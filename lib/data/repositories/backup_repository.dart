@@ -103,14 +103,13 @@ class BackupRepository {
 
     final data = {
       'version': 5,
-      // Every column of the settings row. `AppSettings.themeStyleName` is
-      // deliberately absent: it has no column behind it, so there is nothing
-      // stored for a backup to carry.
+      // Every column of the settings row.
       'settings': {
         'adaptiveDarkModeEnabled': settings.adaptiveDarkModeEnabled,
         'manualThemeOverride': settings.manualThemeOverride?.name,
         'themeSeedColorHex': settings.themeSeedColorHex,
         'visualizerColorHex': settings.visualizerColorHex,
+        'themeStyleName': settings.themeStyleName,
         'crossfadeEnabled': settings.crossfadeEnabled,
         'crossfadeDurationMs': settings.crossfadeDuration.inMilliseconds,
         'currentEqualizerPresetId': settings.currentEqualizerPresetId,
@@ -438,6 +437,8 @@ class BackupRepository {
           json['themeSeedColorHex'] as String? ?? current.themeSeedColorHex,
       visualizerColorHex:
           json['visualizerColorHex'] as String? ?? current.visualizerColorHex,
+      themeStyleName:
+          json['themeStyleName'] as String? ?? current.themeStyleName,
       crossfadeEnabled:
           json['crossfadeEnabled'] as bool? ?? current.crossfadeEnabled,
       crossfadeDuration: Duration(
