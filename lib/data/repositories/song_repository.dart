@@ -386,6 +386,8 @@ class SongRepository {
     required String title,
     required String artist,
     required String album,
+    String? lyrics,
+    bool updateLyrics = false,
   }) {
     return (_database.update(
       _database.songs,
@@ -394,6 +396,19 @@ class SongRepository {
         title: Value(title),
         artist: Value(artist),
         album: Value(album),
+        lyrics: updateLyrics ? Value(lyrics) : const Value.absent(),
+      ),
+    );
+  }
+
+  /// Saves or clears custom / `.lrc` lyrics for [songId] in Zivybb's cache.
+  Future<void> updateLyrics(String songId, String? lyrics) {
+    final trimmed = lyrics?.trim();
+    return (_database.update(
+      _database.songs,
+    )..where((t) => t.id.equals(songId))).write(
+      SongsCompanion(
+        lyrics: Value(trimmed == null || trimmed.isEmpty ? null : trimmed),
       ),
     );
   }

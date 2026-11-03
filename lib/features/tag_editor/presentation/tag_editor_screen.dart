@@ -25,6 +25,9 @@ class _TagEditorScreenState extends ConsumerState<TagEditorScreen> {
     text: widget.song.artist,
   );
   late final _albumController = TextEditingController(text: widget.song.album);
+  late final _lyricsController = TextEditingController(
+    text: widget.song.lyrics ?? '',
+  );
   bool _saving = false;
 
   @override
@@ -32,11 +35,13 @@ class _TagEditorScreenState extends ConsumerState<TagEditorScreen> {
     _titleController.dispose();
     _artistController.dispose();
     _albumController.dispose();
+    _lyricsController.dispose();
     super.dispose();
   }
 
   Future<void> _save() async {
     setState(() => _saving = true);
+    final rawLyrics = _lyricsController.text.trim();
     await ref
         .read(songRepositoryProvider)
         .updateMetadata(
@@ -44,6 +49,8 @@ class _TagEditorScreenState extends ConsumerState<TagEditorScreen> {
           title: _titleController.text.trim(),
           artist: _artistController.text.trim(),
           album: _albumController.text.trim(),
+          lyrics: rawLyrics.isEmpty ? null : rawLyrics,
+          updateLyrics: true,
         );
     if (mounted) Navigator.of(context).pop();
   }
@@ -63,26 +70,34 @@ class _TagEditorScreenState extends ConsumerState<TagEditorScreen> {
           ),
         ],
       ),
-      body: Padding(
+      body: ListView(
         padding: const EdgeInsets.all(16),
-        child: Column(
-          children: [
-            TextField(
-              controller: _titleController,
-              decoration: const InputDecoration(labelText: 'Title'),
+        children: [
+          TextField(
+            controller: _titleController,
+            decoration: const InputDecoration(labelText: 'Title'),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _artistController,
+            decoration: const InputDecoration(labelText: 'Artist'),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _albumController,
+            decoration: const InputDecoration(labelText: 'Album'),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _lyricsController,
+            minLines: 4,
+            maxLines: 12,
+            decoration: const InputDecoration(
+              labelText: 'Lyrics (plain text or [mm:ss.xx] LRC)',
+              alignLabelWithHint: true,
             ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _artistController,
-              decoration: const InputDecoration(labelText: 'Artist'),
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _albumController,
-              decoration: const InputDecoration(labelText: 'Album'),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

@@ -10,6 +10,15 @@ The 1.0.0 and 1.1.0 sections below are reconstructed from git history — the ve
 number was not maintained per-change before this policy existed, so they summarise a
 range of work rather than a single release.
 
+## 1.9.0 — 2026-11-03
+
+### Added
+- **Synchronized `.lrc` & custom lyrics viewer and editor.**
+  Added `lyrics_parser.dart` (`parseLyrics`, `loadLyricsForSong`), `LyricsSheet`, and a `lyrics`
+  column on `Songs` (SQLite schema v18). Supports synchronized `[mm:ss.xx]` `.lrc` lyrics with
+  live active-line highlighting and tap-to-seek, automatic sidecar `.lrc`/`.txt` discovery next
+  to audio files, and inline or Tag Editor lyrics editing.
+
 ## 1.8.0 — 2026-11-03
 
 ### Added

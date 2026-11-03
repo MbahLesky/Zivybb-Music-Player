@@ -820,6 +820,15 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, SongRow> {
     type: DriftSqlType.dateTime,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _lyricsMeta = const VerificationMeta('lyrics');
+  @override
+  late final GeneratedColumn<String> lyrics = GeneratedColumn<String>(
+    'lyrics',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -834,6 +843,7 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, SongRow> {
     playCount,
     lastPlayedAt,
     dateAdded,
+    lyrics,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -931,6 +941,12 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, SongRow> {
         dateAdded.isAcceptableOrUnknown(data['date_added']!, _dateAddedMeta),
       );
     }
+    if (data.containsKey('lyrics')) {
+      context.handle(
+        _lyricsMeta,
+        lyrics.isAcceptableOrUnknown(data['lyrics']!, _lyricsMeta),
+      );
+    }
     return context;
   }
 
@@ -988,6 +1004,10 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, SongRow> {
         DriftSqlType.dateTime,
         data['${effectivePrefix}date_added'],
       ),
+      lyrics: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}lyrics'],
+      ),
     );
   }
 
@@ -1022,6 +1042,7 @@ class SongRow extends DataClass implements Insertable<SongRow> {
   /// column existed carry null until the next refresh, and MediaStore itself
   /// leaves the column empty on some devices.
   final DateTime? dateAdded;
+  final String? lyrics;
   const SongRow({
     required this.id,
     required this.filePath,
@@ -1035,6 +1056,7 @@ class SongRow extends DataClass implements Insertable<SongRow> {
     required this.playCount,
     this.lastPlayedAt,
     this.dateAdded,
+    this.lyrics,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1054,6 +1076,9 @@ class SongRow extends DataClass implements Insertable<SongRow> {
     }
     if (!nullToAbsent || dateAdded != null) {
       map['date_added'] = Variable<DateTime>(dateAdded);
+    }
+    if (!nullToAbsent || lyrics != null) {
+      map['lyrics'] = Variable<String>(lyrics);
     }
     return map;
   }
@@ -1076,6 +1101,9 @@ class SongRow extends DataClass implements Insertable<SongRow> {
       dateAdded: dateAdded == null && nullToAbsent
           ? const Value.absent()
           : Value(dateAdded),
+      lyrics: lyrics == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lyrics),
     );
   }
 
@@ -1097,6 +1125,7 @@ class SongRow extends DataClass implements Insertable<SongRow> {
       playCount: serializer.fromJson<int>(json['playCount']),
       lastPlayedAt: serializer.fromJson<DateTime?>(json['lastPlayedAt']),
       dateAdded: serializer.fromJson<DateTime?>(json['dateAdded']),
+      lyrics: serializer.fromJson<String?>(json['lyrics']),
     );
   }
   @override
@@ -1115,6 +1144,7 @@ class SongRow extends DataClass implements Insertable<SongRow> {
       'playCount': serializer.toJson<int>(playCount),
       'lastPlayedAt': serializer.toJson<DateTime?>(lastPlayedAt),
       'dateAdded': serializer.toJson<DateTime?>(dateAdded),
+      'lyrics': serializer.toJson<String?>(lyrics),
     };
   }
 
@@ -1131,6 +1161,7 @@ class SongRow extends DataClass implements Insertable<SongRow> {
     int? playCount,
     Value<DateTime?> lastPlayedAt = const Value.absent(),
     Value<DateTime?> dateAdded = const Value.absent(),
+    Value<String?> lyrics = const Value.absent(),
   }) => SongRow(
     id: id ?? this.id,
     filePath: filePath ?? this.filePath,
@@ -1144,6 +1175,7 @@ class SongRow extends DataClass implements Insertable<SongRow> {
     playCount: playCount ?? this.playCount,
     lastPlayedAt: lastPlayedAt.present ? lastPlayedAt.value : this.lastPlayedAt,
     dateAdded: dateAdded.present ? dateAdded.value : this.dateAdded,
+    lyrics: lyrics.present ? lyrics.value : this.lyrics,
   );
   SongRow copyWithCompanion(SongsCompanion data) {
     return SongRow(
@@ -1163,6 +1195,7 @@ class SongRow extends DataClass implements Insertable<SongRow> {
           ? data.lastPlayedAt.value
           : this.lastPlayedAt,
       dateAdded: data.dateAdded.present ? data.dateAdded.value : this.dateAdded,
+      lyrics: data.lyrics.present ? data.lyrics.value : this.lyrics,
     );
   }
 
@@ -1180,7 +1213,8 @@ class SongRow extends DataClass implements Insertable<SongRow> {
           ..write('isMissing: $isMissing, ')
           ..write('playCount: $playCount, ')
           ..write('lastPlayedAt: $lastPlayedAt, ')
-          ..write('dateAdded: $dateAdded')
+          ..write('dateAdded: $dateAdded, ')
+          ..write('lyrics: $lyrics')
           ..write(')'))
         .toString();
   }
@@ -1199,6 +1233,7 @@ class SongRow extends DataClass implements Insertable<SongRow> {
     playCount,
     lastPlayedAt,
     dateAdded,
+    lyrics,
   );
   @override
   bool operator ==(Object other) =>
@@ -1215,7 +1250,8 @@ class SongRow extends DataClass implements Insertable<SongRow> {
           other.isMissing == this.isMissing &&
           other.playCount == this.playCount &&
           other.lastPlayedAt == this.lastPlayedAt &&
-          other.dateAdded == this.dateAdded);
+          other.dateAdded == this.dateAdded &&
+          other.lyrics == this.lyrics);
 }
 
 class SongsCompanion extends UpdateCompanion<SongRow> {
@@ -1231,6 +1267,7 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
   final Value<int> playCount;
   final Value<DateTime?> lastPlayedAt;
   final Value<DateTime?> dateAdded;
+  final Value<String?> lyrics;
   final Value<int> rowid;
   const SongsCompanion({
     this.id = const Value.absent(),
@@ -1245,6 +1282,7 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
     this.playCount = const Value.absent(),
     this.lastPlayedAt = const Value.absent(),
     this.dateAdded = const Value.absent(),
+    this.lyrics = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   SongsCompanion.insert({
@@ -1260,6 +1298,7 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
     this.playCount = const Value.absent(),
     this.lastPlayedAt = const Value.absent(),
     this.dateAdded = const Value.absent(),
+    this.lyrics = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        filePath = Value(filePath),
@@ -1280,6 +1319,7 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
     Expression<int>? playCount,
     Expression<DateTime>? lastPlayedAt,
     Expression<DateTime>? dateAdded,
+    Expression<String>? lyrics,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1295,6 +1335,7 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
       if (playCount != null) 'play_count': playCount,
       if (lastPlayedAt != null) 'last_played_at': lastPlayedAt,
       if (dateAdded != null) 'date_added': dateAdded,
+      if (lyrics != null) 'lyrics': lyrics,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1312,6 +1353,7 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
     Value<int>? playCount,
     Value<DateTime?>? lastPlayedAt,
     Value<DateTime?>? dateAdded,
+    Value<String?>? lyrics,
     Value<int>? rowid,
   }) {
     return SongsCompanion(
@@ -1327,6 +1369,7 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
       playCount: playCount ?? this.playCount,
       lastPlayedAt: lastPlayedAt ?? this.lastPlayedAt,
       dateAdded: dateAdded ?? this.dateAdded,
+      lyrics: lyrics ?? this.lyrics,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1369,6 +1412,9 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
     }
     if (dateAdded.present) {
       map['date_added'] = Variable<DateTime>(dateAdded.value);
+    }
+    if (lyrics.present) {
+      map['lyrics'] = Variable<String>(lyrics.value);
     }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);

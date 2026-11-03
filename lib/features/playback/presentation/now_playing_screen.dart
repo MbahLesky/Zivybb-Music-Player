@@ -34,6 +34,7 @@ import '../../visualizer/presentation/fullscreen_visualizer_screen.dart';
 import '../../visualizer/presentation/visualizer_seek_bar.dart';
 import '../../visualizer/presentation/wave_visualizer.dart';
 import '../application/playback_controller.dart';
+import 'lyrics_sheet.dart';
 import 'now_playing_gestures.dart';
 import 'now_playing_more_sheet.dart';
 import 'queue_screen.dart';
@@ -378,6 +379,12 @@ class NowPlayingScreen extends ConsumerWidget {
                                       ),
                                     ),
                                   ],
+                                  IconButton(
+                                    icon: const Icon(Icons.lyrics_outlined),
+                                    tooltip: 'Lyrics',
+                                    onPressed: () =>
+                                        LyricsSheet.show(context, song),
+                                  ),
                                   IconButton(
                                     icon: const Icon(Icons.mood),
                                     tooltip: 'Tag vibes',

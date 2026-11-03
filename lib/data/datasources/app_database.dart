@@ -121,6 +121,10 @@ class Songs extends Table {
   /// leaves the column empty on some devices.
   DateTimeColumn get dateAdded => dateTime().nullable()();
 
+  /// Custom or synchronized `.lrc` lyrics stored for this track in Zivybb's
+  /// cache. Falls back to a sidecar `.lrc`/`.txt` file when null.
+  TextColumn get lyrics => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -390,7 +394,7 @@ class AppDatabase extends _$AppDatabase {
   // those versions, so the steps below are all guarded by what the database
   // actually contains, and v12 converges the two histories.
   @override
-  int get schemaVersion => 17;
+  int get schemaVersion => 18;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -501,6 +505,7 @@ class AppDatabase extends _$AppDatabase {
               columnTransformer: {
                 songs.isVideo: const Constant(false),
                 songs.dateAdded: const Constant<DateTime>(null),
+                songs.lyrics: const Constant<String>(null),
               },
             ),
           );
@@ -630,6 +635,11 @@ class AppDatabase extends _$AppDatabase {
       if (from < 17) {
         if (!await _hasColumn(m, 'settings', 'theme_style_name')) {
           await m.addColumn(settings, settings.themeStyleName);
+        }
+      }
+      if (from < 18) {
+        if (!await _hasColumn(m, 'songs', 'lyrics')) {
+          await m.addColumn(songs, songs.lyrics);
         }
       }
     },

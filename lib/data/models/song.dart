@@ -26,6 +26,7 @@ class Song {
     this.playCount = 0,
     this.lastPlayedAt,
     this.dateAdded,
+    this.lyrics,
   });
 
   factory Song.fromRow(SongRow row) {
@@ -42,6 +43,7 @@ class Song {
       playCount: row.playCount,
       lastPlayedAt: row.lastPlayedAt,
       dateAdded: row.dateAdded,
+      lyrics: row.lyrics,
     );
   }
 
@@ -65,6 +67,9 @@ class Song {
   /// reader sorts those last rather than treating them as ancient.
   final DateTime? dateAdded;
 
+  /// Custom or synchronized `.lrc` lyrics stored in Zivybb's cache.
+  final String? lyrics;
+
   Song copyWith({
     String? title,
     String? artist,
@@ -74,6 +79,7 @@ class Song {
     int? playCount,
     DateTime? lastPlayedAt,
     DateTime? dateAdded,
+    String? lyrics,
   }) {
     return Song(
       id: id,
@@ -88,6 +94,7 @@ class Song {
       playCount: playCount ?? this.playCount,
       lastPlayedAt: lastPlayedAt ?? this.lastPlayedAt,
       dateAdded: dateAdded ?? this.dateAdded,
+      lyrics: lyrics ?? this.lyrics,
     );
   }
 
@@ -105,6 +112,7 @@ class Song {
       playCount: Value(playCount),
       lastPlayedAt: Value(lastPlayedAt),
       dateAdded: Value(dateAdded),
+      lyrics: Value(lyrics),
     );
   }
 
