@@ -1,4 +1,4 @@
-package com.lespa.zivybb.zivybb
+package com.iamlespa.app.zivybb
 
 import android.media.audiofx.Visualizer
 import io.flutter.plugin.common.BinaryMessenger

@@ -10,6 +10,44 @@ The 1.0.0 and 1.1.0 sections below are reconstructed from git history — the ve
 number was not maintained per-change before this policy existed, so they summarise a
 range of work rather than a single release.
 
+## 1.5.1 — 2026-10-25
+
+### Fixed
+- **Vibes and vibe folders not updating on backup restore.** Restoring a backup previously
+  used `InsertMode.insertOrIgnore` for vibe tags and vibe categories, causing existing rows
+  to remain completely untouched. This meant that customized names, colors, sort orders, and
+  folder assignments for existing or default vibes and folders were ignored on restore, and
+  vibes unlinked from deleted folders were not re-filed. `upsertVibeTag` and `upsertVibeCategory`
+  now perform upserts via `insertOnConflictUpdate`, restoring all backed-up vibe properties,
+  colors, and folder relationships while safely preserving newer vibes and folders created since.
+  Sort order indices are now also explicitly serialized and restored.
+
+## 1.5.0 — 2026-10-24
+
+### Added
+- **Restore from files in Backup & Restore module.** Added a "Restore File" option
+  in the Backup & Restore screen allowing users to pick external `.json` backup files
+  from device storage (e.g., Downloads, Google Drive, SD card). The backup is
+  validated, its settings, playlists, favorites, and vibe tags are restored, and a
+  copy is automatically imported into the local backup history for future tracking.
+- **Rhythm game visual receptors and hit burst animations.** Added glowing lane
+  receptor pads at the hit line that illuminate on tap, animated expanding ripple
+  rings and hit glow particles on successful hits, and floating combo indicators
+  with dynamic scaling on judgements.
+- **Direct tile tapping support in Rhythm mode.** Users can now tap directly on
+  falling tiles along their lane as they descend, in addition to tapping at the hit line.
+- **Miss feedback in Rhythm mode.** Expired tiles now immediately trigger visible
+  Miss judgement feedback rather than failing silently.
+- **Paused state HUD on Rhythm board.** Display a centered "PAUSED" badge when
+  playback is paused during a rhythm game run.
+- **Real-time high score celebration.** Display a prominent "NEW BEST!" badge
+  in the HUD transport row as soon as the current run exceeds the previous best score.
+
+### Changed
+- **Application ID updated to `com.iamlespa.app.zivybb`.** Updated Android `applicationId`
+  and `namespace`, moved Kotlin package to `com.iamlespa.app.zivybb`, updated iOS
+  bundle identifier, and updated the foreground audio notification channel ID.
+
 ## 1.4.2 — 2026-10-23
 
 ### Fixed

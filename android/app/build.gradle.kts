@@ -18,7 +18,7 @@ val keystoreProperties = Properties().apply {
 val hasReleaseKeystore = keystoreProperties.containsKey("storeFile")
 
 android {
-    namespace = "com.lespa.zivybb.zivybb"
+    namespace = "com.iamlespa.app.zivybb"
     compileSdk = flutter.compileSdkVersion
     // Pin to the NDK version actually installed in this SDK. It also satisfies
     // the highest requirement among plugins (jni needs >= 28.2), since NDK
@@ -35,7 +35,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.lespa.zivybb.zivybb"
+        applicationId = "com.iamlespa.app.zivybb"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode

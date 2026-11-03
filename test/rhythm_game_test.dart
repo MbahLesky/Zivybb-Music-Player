@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zivybb/data/datasources/app_database.dart';
 import 'package:zivybb/data/models/song.dart';
+import 'package:zivybb/features/game/application/game_scoring.dart';
 import 'package:zivybb/features/game/application/tile_geometry.dart';
 import 'package:zivybb/features/game/presentation/rhythm_game_screen.dart';
 import 'package:zivybb/features/game/presentation/rhythm_tile_painter.dart';
@@ -164,6 +165,26 @@ void main() {
           _tile(lane: i % 4, hitMs: 100.0 * i, level: (i % 10) / 10),
       ];
       expect(() => paint(painterWith(tiles)), returnsNormally);
+    });
+
+    test('paints lane receptors and hit effects without throwing', () {
+      final painter = RhythmTilePainter(
+        tiles: [_tile(lane: 1, hitMs: 500)],
+        nowMs: 450,
+        laneCount: 4,
+        color: const Color(0xFF673AB7),
+        hitLineFraction: 0.82,
+        flashes: {1: 400},
+        hitEffects: [
+          const HitEffect(
+            lane: 1,
+            y: 400,
+            atMs: 420,
+            judgement: HitJudgement.perfect,
+          ),
+        ],
+      );
+      expect(() => paint(painter), returnsNormally);
     });
   });
 

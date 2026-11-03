@@ -199,17 +199,16 @@ class AudioPlayerService {
   /// Replays the latest known session ID to each new subscriber so listeners
   /// attaching after `AudioPlayerService` construction (such as UI providers)
   /// don't miss the gapless player's initial session ID emission.
-  Stream<int?> get androidAudioSessionIdStream => Stream<int?>.multi((
-    controller,
-  ) {
-    controller.add(_lastSessionId);
-    final sub = _sessionIdController.stream.listen(
-      controller.add,
-      onError: controller.addError,
-      onDone: controller.close,
-    );
-    controller.onCancel = sub.cancel;
-  });
+  Stream<int?> get androidAudioSessionIdStream =>
+      Stream<int?>.multi((controller) {
+        controller.add(_lastSessionId);
+        final sub = _sessionIdController.stream.listen(
+          controller.add,
+          onError: controller.addError,
+          onDone: controller.close,
+        );
+        controller.onCancel = sub.cancel;
+      });
 
   /// Emits the queue index of a track that failed to play (SRS F-5.3), e.g.
   /// because its file was deleted.
@@ -320,9 +319,7 @@ class AudioPlayerService {
           }
         });
     _emitSessionId(active.androidAudioSessionId);
-    _fwdSessionId = active.androidAudioSessionIdStream.listen(
-      _emitSessionId,
-    );
+    _fwdSessionId = active.androidAudioSessionIdStream.listen(_emitSessionId);
     // currentIndexStream is driven manually (_currentIndexController.add)
     // in crossfade mode — there's no single playlist to report it from.
   }

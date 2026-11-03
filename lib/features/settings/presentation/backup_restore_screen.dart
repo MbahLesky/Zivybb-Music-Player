@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
@@ -38,7 +39,7 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
       builder: (context) => AlertDialog(
         title: const Text('Restore backup?'),
         content: const Text(
-          'This adds back the playlists, liked songs, and vibes from '
+          'This adds back the playlists, liked songs, vibes, and vibe folders from '
           'this backup, and applies its settings. It won\'t remove anything '
           'you\'ve added since.',
         ),
@@ -70,6 +71,68 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
     }
   }
 
+  Future<void> _restoreFromFile() async {
+    final files = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['json'],
+    );
+    if (files.isEmpty) return;
+
+    final selected = files.first;
+    final path = selected.path;
+    if (path == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not access the selected file.')),
+        );
+      }
+      return;
+    }
+
+    if (!mounted) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Restore from file?'),
+        content: Text(
+          'This adds back the playlists, liked songs, vibes, and vibe folders from '
+          '"${selected.name}", and applies its settings. '
+          'It won\'t remove anything you\'ve added since.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Restore'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    setState(() => _busy = true);
+    try {
+      await ref.read(backupRepositoryProvider).restoreFromFile(File(path));
+      await ref.read(vibePlaylistGeneratorProvider).regenerateAll();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Backup restored from file.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Failed to restore backup: $e')));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final backups = ref.watch(backupsStreamProvider);
@@ -81,10 +144,30 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
         children: [
           Padding(
             padding: const EdgeInsets.all(16),
-            child: GradientButton(
-              onPressed: _busy ? null : _backUpNow,
-              icon: Icons.backup,
-              child: const Text('Back Up Now'),
+            child: Row(
+              children: [
+                Expanded(
+                  child: GradientButton(
+                    onPressed: _busy ? null : _backUpNow,
+                    icon: Icons.backup,
+                    child: const Text('Back Up Now'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _busy ? null : _restoreFromFile,
+                    icon: const Icon(Icons.file_open_outlined),
+                    label: const Text('Restore File'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
           if (_busy) const LinearProgressIndicator(),

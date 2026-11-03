@@ -218,12 +218,8 @@ class _TransportExtras extends ConsumerWidget {
         ),
         ListTile(
           leading: Icon(
-            repeatMode == RepeatMode.one
-                ? Icons.repeat_one
-                : Icons.repeat,
-            color: repeatMode == RepeatMode.off
-                ? null
-                : scheme.primary,
+            repeatMode == RepeatMode.one ? Icons.repeat_one : Icons.repeat,
+            color: repeatMode == RepeatMode.off ? null : scheme.primary,
           ),
           title: const Text('Repeat'),
           subtitle: Text(switch (repeatMode) {

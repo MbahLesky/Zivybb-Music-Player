@@ -222,12 +222,12 @@ class VibeTagRepository {
     );
   }
 
-  /// Inserts a vibe tag with a caller-supplied id, keeping the one already
-  /// stored if it exists — used when restoring a backup.
+  /// Inserts a vibe tag with a caller-supplied id, or updates it if it
+  /// exists — used when restoring a backup.
   Future<void> upsertVibeTag(VibeTag tag, {required int sortOrder}) {
     return _database
         .into(_database.vibeTags)
-        .insert(
+        .insertOnConflictUpdate(
           VibeTagsCompanion.insert(
             id: tag.id,
             label: tag.label,
@@ -235,7 +235,6 @@ class VibeTagRepository {
             sortOrder: Value(sortOrder),
             categoryId: Value(tag.categoryId),
           ),
-          mode: InsertMode.insertOrIgnore,
         );
   }
 
@@ -351,22 +350,21 @@ class VibeTagRepository {
     return rows.map(VibeCategory.fromRow).toList(growable: false);
   }
 
-  /// Inserts a folder with a caller-supplied id, keeping the one already
-  /// stored if it exists — used when restoring a backup.
+  /// Inserts a folder with a caller-supplied id, or updates it if it
+  /// exists — used when restoring a backup.
   Future<void> upsertVibeCategory(
     VibeCategory category, {
     required int sortOrder,
   }) {
     return _database
         .into(_database.vibeCategories)
-        .insert(
+        .insertOnConflictUpdate(
           VibeCategoriesCompanion.insert(
             id: category.id,
             name: category.name,
             colorHex: category.colorHex,
             sortOrder: Value(sortOrder),
           ),
-          mode: InsertMode.insertOrIgnore,
         );
   }
 

@@ -109,9 +109,7 @@ class MiniPlayer extends ConsumerWidget {
                       onPressed: () => SaveToPlaylistSheet.show(context, song),
                     ),
                     IconButton(
-                      icon: Icon(
-                        isPlaying ? Icons.pause : Icons.play_arrow,
-                      ),
+                      icon: Icon(isPlaying ? Icons.pause : Icons.play_arrow),
                       tooltip: isPlaying ? 'Pause' : 'Play',
                       onPressed: () => ref
                           .read(playbackControllerProvider.notifier)

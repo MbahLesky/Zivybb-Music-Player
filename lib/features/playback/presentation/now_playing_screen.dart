@@ -267,9 +267,7 @@ class NowPlayingScreen extends ConsumerWidget {
                                     icon: isPlaying
                                         ? Icons.pause
                                         : Icons.play_arrow,
-                                    tooltip: isPlaying
-                                        ? 'Pause'
-                                        : 'Play',
+                                    tooltip: isPlaying ? 'Pause' : 'Play',
                                     onPressed: () => ref
                                         .read(
                                           playbackControllerProvider.notifier,
@@ -337,8 +335,7 @@ class NowPlayingScreen extends ConsumerWidget {
                                             ? Icons.repeat_one
                                             : Icons.repeat,
                                       ),
-                                      color:
-                                          repeatMode == RepeatMode.off
+                                      color: repeatMode == RepeatMode.off
                                           ? null
                                           : Theme.of(
                                               context,
@@ -678,10 +675,7 @@ class _ArtworkSlotVisualizer extends ConsumerWidget {
 /// Isolates `position` and `duration` rebuilds to the seek bar and time labels
 /// so the rest of [NowPlayingScreen] doesn't rebuild on every position tick.
 class _ProgressSection extends ConsumerWidget {
-  const _ProgressSection({
-    required this.settings,
-    required this.onSeek,
-  });
+  const _ProgressSection({required this.settings, required this.onSeek});
 
   final AppSettings settings;
   final ValueChanged<Duration> onSeek;

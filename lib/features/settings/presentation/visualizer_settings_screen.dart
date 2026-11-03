@@ -463,10 +463,7 @@ class _PlacementCard extends ConsumerWidget {
                     value: placement,
                     title: Text(placement.label),
                     subtitle: Text(
-                      _placementDescription(
-                        placement,
-                        visualizerStyle,
-                      ),
+                      _placementDescription(placement, visualizerStyle),
                     ),
                     // Bloom is one closed blob with no direction to read
                     // progress along, so it cannot be a track. Disabled and
@@ -490,9 +487,7 @@ class _PlacementCard extends ConsumerWidget {
             value: visualizerAsArtworkFallback,
             // Moot while the visualizer already replaces the artwork for
             // every song, so it is disabled rather than quietly ineffective.
-            onChanged:
-                visualizerPlacement ==
-                    VisualizerPlacement.replaceArtwork
+            onChanged: visualizerPlacement == VisualizerPlacement.replaceArtwork
                 ? null
                 : controller.setVisualizerAsArtworkFallback,
           ),

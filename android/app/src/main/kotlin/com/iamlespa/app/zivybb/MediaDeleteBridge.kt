@@ -1,4 +1,4 @@
-package com.lespa.zivybb.zivybb
+package com.iamlespa.app.zivybb
 
 import android.app.Activity
 import android.app.RecoverableSecurityException

@@ -271,6 +271,7 @@ class _TileFieldState extends ConsumerState<_TileField>
   final GameClock _clock = GameClock();
   final List<GameTile> _tiles = [];
   final Map<int, double> _flashes = {};
+  final List<HitEffect> _hitEffects = [];
   final List<Duration> _recentOnsets = [];
 
   late BeatDetector _detector;
@@ -369,6 +370,7 @@ class _TileFieldState extends ConsumerState<_TileField>
     _committed = false;
     _tiles.clear();
     _flashes.clear();
+    _hitEffects.clear();
     _recentOnsets.clear();
     _travel = TileGeometry.defaultTravel;
     _lastRealBeatMs = null;
@@ -519,13 +521,17 @@ class _TileFieldState extends ConsumerState<_TileField>
     for (var i = 0; i < missed; i++) {
       widget.run.value = widget.run.value.applyMiss();
     }
+    if (missed > 0) {
+      _showJudgement(HitJudgement.miss);
+    }
 
     _flashes.removeWhere((_, at) => now - at > 240);
+    _hitEffects.removeWhere((effect) => now - effect.atMs > 350);
     _repaint.value++;
   }
 
   void _onTap(Offset localPosition, Size size) {
-    if (size.width <= 0) return;
+    if (size.width <= 0 || size.height <= 0) return;
     final lane = (localPosition.dx / (size.width / _laneCount)).floor().clamp(
       0,
       _laneCount - 1,
@@ -534,11 +540,40 @@ class _TileFieldState extends ConsumerState<_TileField>
     _flashes[lane] = now;
 
     const config = ScoringConfig();
+    final hitLineY = size.height * _hitLineFraction;
+    final tapY = localPosition.dy;
+
     GameTile? best;
     var bestError = double.infinity;
+    bool directTileTap = false;
+
     for (final tile in _tiles) {
       if (tile.lane != lane) continue;
+
+      final head = TileGeometry.headY(
+        nowMs: now,
+        hitMs: tile.hitMs,
+        travelMs: tile.travelMs,
+        hitLineY: hitLineY,
+      );
+      final length = TileGeometry.lengthPx(
+        sustain: tile.sustain,
+        travelMs: tile.travelMs,
+        hitLineY: hitLineY,
+      );
+      final top = head - length;
+
+      // Check if user tapped directly on the tile along its path
+      final touchesTile = tapY >= (top - 20) && tapY <= (head + 25);
       final error = (tile.hitMs - now).abs();
+
+      if (touchesTile) {
+        best = tile;
+        bestError = error;
+        directTileTap = true;
+        break;
+      }
+
       if (error < bestError) {
         bestError = error;
         best = tile;
@@ -546,20 +581,44 @@ class _TileFieldState extends ConsumerState<_TileField>
     }
 
     if (best == null ||
-        bestError > config.goodWindow.inMilliseconds.toDouble()) {
+        (!directTileTap &&
+            bestError > config.goodWindow.inMilliseconds.toDouble())) {
       // A tap with nothing in reach. It costs the combo, which is what stops
       // mashing every lane from being the best strategy.
       widget.run.value = widget.run.value.applyStray();
       _showJudgement(HitJudgement.miss);
+      _hitEffects.add(
+        HitEffect(lane: lane, y: tapY, atMs: now, judgement: HitJudgement.miss),
+      );
       return;
     }
 
-    final judgement = judgeHit(
+    HitJudgement judgement = judgeHit(
       Duration(milliseconds: (now - best.hitMs).round()),
       config: config,
     );
+    if (directTileTap && judgement == HitJudgement.miss) {
+      judgement = HitJudgement.good;
+    }
+
     widget.run.value = widget.run.value.applyHit(judgement, best.sustain);
     _showJudgement(judgement);
+
+    final hitHeadY = TileGeometry.headY(
+      nowMs: now,
+      hitMs: best.hitMs,
+      travelMs: best.travelMs,
+      hitLineY: hitLineY,
+    );
+    _hitEffects.add(
+      HitEffect(
+        lane: lane,
+        y: directTileTap ? tapY : hitHeadY,
+        atMs: now,
+        judgement: judgement,
+      ),
+    );
+
     _tiles.remove(best);
   }
 
@@ -575,6 +634,9 @@ class _TileFieldState extends ConsumerState<_TileField>
   @override
   Widget build(BuildContext context) {
     final color = ref.watch(visualizerColorProvider);
+    final isPlaying = ref.watch(
+      playbackControllerProvider.select((state) => state.isPlaying),
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -597,6 +659,7 @@ class _TileFieldState extends ConsumerState<_TileField>
                     color: color,
                     hitLineFraction: _hitLineFraction,
                     flashes: _flashes,
+                    hitEffects: _hitEffects,
                     repaint: _repaint,
                   ),
                 ),
@@ -604,12 +667,49 @@ class _TileFieldState extends ConsumerState<_TileField>
                   child: IgnorePointer(
                     child: _JudgementOverlay(
                       judgement: _judgement,
+                      run: widget.run,
                       repaint: _repaint,
                       nowMs: () => _clock.nowMs,
                       linger: _judgementLinger,
                     ),
                   ),
                 ),
+                if (!isPlaying)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: Center(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.65),
+                            borderRadius: BorderRadius.circular(24),
+                            border: Border.all(
+                              color: color.withValues(alpha: 0.4),
+                              width: 1.5,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.pause, color: color, size: 20),
+                              const SizedBox(width: 8),
+                              Text(
+                                'PAUSED',
+                                style: TextStyle(
+                                  color: color,
+                                  fontWeight: FontWeight.bold,
+                                  letterSpacing: 1.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -627,12 +727,14 @@ class _TileFieldState extends ConsumerState<_TileField>
 class _JudgementOverlay extends StatelessWidget {
   const _JudgementOverlay({
     required this.judgement,
+    required this.run,
     required this.repaint,
     required this.nowMs,
     required this.linger,
   });
 
   final ValueNotifier<({HitJudgement judgement, double atMs})?> judgement;
+  final ValueNotifier<RunScore> run;
   final Listenable repaint;
   final double Function() nowMs;
   final Duration linger;
@@ -649,23 +751,58 @@ class _JudgementOverlay extends StatelessWidget {
         if (age < 0 || age > linger.inMilliseconds) {
           return const SizedBox.shrink();
         }
-        final fade = 1 - age / linger.inMilliseconds;
+        final fade = (1 - age / linger.inMilliseconds).clamp(0.0, 1.0);
+        final scale = 0.85 + 0.15 * (1.0 - (age / 120.0).clamp(0.0, 1.0));
         final scheme = Theme.of(context).colorScheme;
+        final combo = run.value.combo;
 
         return Align(
           alignment: const Alignment(0, 0.45),
-          child: Opacity(
-            opacity: fade.clamp(0.0, 1.0),
-            child: Text(
-              latest.judgement.label,
-              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                fontWeight: FontWeight.w800,
-                color: switch (latest.judgement) {
-                  HitJudgement.perfect => scheme.primary,
-                  HitJudgement.great => scheme.tertiary,
-                  HitJudgement.good => scheme.secondary,
-                  HitJudgement.miss => scheme.error,
-                },
+          child: Transform.scale(
+            scale: scale,
+            child: Opacity(
+              opacity: fade,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    latest.judgement.label.toUpperCase(),
+                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 2.0,
+                      color: switch (latest.judgement) {
+                        HitJudgement.perfect => scheme.primary,
+                        HitJudgement.great => scheme.tertiary,
+                        HitJudgement.good => scheme.secondary,
+                        HitJudgement.miss => scheme.error,
+                      },
+                      shadows: [
+                        Shadow(
+                          color: Colors.black.withValues(alpha: 0.6),
+                          blurRadius: 8,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (combo > 1 && latest.judgement != HitJudgement.miss) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      '$combo COMBO',
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1.5,
+                        color: scheme.primary,
+                        shadows: [
+                          Shadow(
+                            color: Colors.black.withValues(alpha: 0.6),
+                            blurRadius: 6,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
           ),
@@ -705,29 +842,56 @@ class _TransportAndScores extends ConsumerWidget {
           const SizedBox(height: 4),
           ValueListenableBuilder<RunScore>(
             valueListenable: run,
-            builder: (context, score, _) => Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  'Score ${score.score}   ·   Best ${best?.highScore ?? 0}',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                // Only once a streak is actually going: a permanent "Combo x0"
-                // is noise, and the number only means anything while it climbs.
-                if (score.combo > 1) ...[
-                  const SizedBox(width: 12),
+            builder: (context, score, _) {
+              final isNewHigh =
+                  best != null &&
+                  best.highScore > 0 &&
+                  score.score > best.highScore;
+
+              return Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
                   Text(
-                    'Combo ×${score.combo}',
+                    'Score ${score.score}   ·   Best ${best?.highScore ?? 0}',
                     style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: theme.colorScheme.primary,
+                      color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
+                  if (isNewHigh) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.primaryContainer,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        'NEW BEST!',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontWeight: FontWeight.w900,
+                          color: theme.colorScheme.onPrimaryContainer,
+                        ),
+                      ),
+                    ),
+                  ],
+                  // Only once a streak is actually going: a permanent "Combo x0"
+                  // is noise, and the number only means anything while it climbs.
+                  if (score.combo > 1) ...[
+                    const SizedBox(width: 12),
+                    Text(
+                      'Combo ×${score.combo}',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: theme.colorScheme.primary,
+                      ),
+                    ),
+                  ],
                 ],
-              ],
-            ),
+              );
+            },
           ),
           const SizedBox(height: 8),
           Row(

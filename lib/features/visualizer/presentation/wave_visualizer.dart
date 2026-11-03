@@ -219,9 +219,7 @@ class _WaveVisualizerState extends ConsumerState<WaveVisualizer>
         songId?.hashCode ?? 0,
         _barCount,
       );
-      _simulatedTempo = VisualizerMath.simulatedTempoFor(
-        songId?.hashCode ?? 0,
-      );
+      _simulatedTempo = VisualizerMath.simulatedTempoFor(songId?.hashCode ?? 0);
       // The previous track's loudness says nothing about this one, and
       // carrying it over would open the new track badly over- or
       // under-scaled until the reference caught up.

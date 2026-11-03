@@ -143,20 +143,22 @@ class BackupRepository {
         'customBandGains': ?customCurve,
       },
       'vibeCategories': [
-        for (final category in vibeCategories)
+        for (final (index, category) in vibeCategories.indexed)
           {
             'id': category.id,
             'name': category.name,
             'colorHex': category.colorHex,
+            'sortOrder': index,
           },
       ],
       'vibeTags': [
-        for (final tag in vibeTags)
+        for (final (index, tag) in vibeTags.indexed)
           {
             'id': tag.id,
             'label': tag.label,
             'colorHex': tag.colorHex,
             'categoryId': tag.categoryId,
+            'sortOrder': index,
           },
       ],
       'songs': [
@@ -213,7 +215,64 @@ class BackupRepository {
       throw StateError('Backup file not found: ${row.filePath}');
     }
     final data = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+    await restoreFromJsonData(data);
+  }
 
+  /// Restores playlists, liked songs, vibes, and settings from an external [file],
+  /// and optionally imports and records it into the app's backup history.
+  Future<BackupEntry> restoreFromFile(
+    File file, {
+    bool recordToHistory = true,
+  }) async {
+    if (!await file.exists()) {
+      throw FileSystemException('Backup file not found', file.path);
+    }
+    final content = await file.readAsString();
+    final dynamic decoded;
+    try {
+      decoded = jsonDecode(content);
+    } catch (e) {
+      throw const FormatException('Selected file is not valid JSON.');
+    }
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException(
+        'Selected file is not a valid Zivybb backup.',
+      );
+    }
+
+    await restoreFromJsonData(decoded);
+
+    if (recordToHistory) {
+      final backupsDir = await _backupsDirectory();
+      final id = _uuid.v4();
+      final createdAt = DateTime.now();
+      final fileName =
+          'zivybb_backup_imported_${createdAt.toIso8601String().replaceAll(':', '-')}.json';
+      final importedFile = File(p.join(backupsDir.path, fileName));
+      await importedFile.writeAsString(content);
+
+      await _database
+          .into(_database.backups)
+          .insert(
+            BackupsCompanion.insert(
+              id: id,
+              createdAt: createdAt,
+              filePath: importedFile.path,
+            ),
+          );
+
+      return BackupEntry(
+        id: id,
+        createdAt: createdAt,
+        filePath: importedFile.path,
+      );
+    }
+
+    return BackupEntry(id: '', createdAt: DateTime.now(), filePath: file.path);
+  }
+
+  /// Restores state from decoded backup JSON [data].
+  Future<void> restoreFromJsonData(Map<String, dynamic> data) async {
     // The curve before the settings that may name it: the selected preset is
     // a foreign key, so the `custom` row has to exist before a settings write
     // can point at it.
@@ -249,21 +308,22 @@ class BackupRepository {
 
     // Folders before the vibes that sit in them, and both before the per-song
     // assignments, so nothing is restored pointing at something that doesn't
-    // exist yet. Existing rows win throughout, so a restore never overwrites
-    // names or colors the user has since changed. Version 2 and earlier
-    // backups have no folders, and their vibes restore uncategorised.
+    // exist yet. Restored folders and vibes update existing rows or insert new
+    // ones, preserving any newer vibes or folders added since. Version 2 and
+    // earlier backups have no folders, and their vibes restore uncategorised.
     final backedUpCategories = (data['vibeCategories'] as List?) ?? const [];
     for (final (index, entry) in backedUpCategories.indexed) {
       final map = entry as Map<String, dynamic>;
       final id = map['id'] as String?;
       if (id == null) continue;
+      final sortOrder = (map['sortOrder'] as int?) ?? index;
       await _vibeTagRepository.upsertVibeCategory(
         VibeCategory(
           id: id,
           name: map['name'] as String? ?? id,
           colorHex: map['colorHex'] as String? ?? '#7E57C2',
         ),
-        sortOrder: index,
+        sortOrder: sortOrder,
       );
     }
 
@@ -277,6 +337,7 @@ class BackupRepository {
       final id = map['id'] as String?;
       if (id == null) continue;
       final categoryId = map['categoryId'] as String?;
+      final sortOrder = (map['sortOrder'] as int?) ?? index;
       await _vibeTagRepository.upsertVibeTag(
         VibeTag(
           id: id,
@@ -286,7 +347,7 @@ class BackupRepository {
           // vibe uncategorised rather than dangling.
           categoryId: knownCategoryIds.contains(categoryId) ? categoryId : null,
         ),
-        sortOrder: index,
+        sortOrder: sortOrder,
       );
     }
 

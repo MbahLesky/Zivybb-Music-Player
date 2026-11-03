@@ -96,6 +96,7 @@ signing key so `flutter run --release` still works locally.
 
 Project documentation lives in [`docs/`](docs):
 
+- [`README_TASKS.md`](README_TASKS.md) — active task tracker, milestone status, and changelog references.
 - [`docs/Project-Charter.md`](docs/Project-Charter.md) — project purpose, scope, stakeholders, timeline, and success criteria.
 - [`docs/SRS.md`](docs/SRS.md) — full software requirements specification (functional and non-functional requirements).
 - [`docs/Folder-Structure.md`](docs/Folder-Structure.md) — project folder and file organization.
