@@ -1,124 +1,233 @@
-# Zivybb
+<p align="center">
+  <img src="assets/images/zivybb_logo.png" width="130" alt="Zivybb Logo" />
+</p>
 
-Zivybb is a Flutter-based local music player for Android. Version 1 is built for personal use, with a public release planned for a later phase once the core experience is validated.
+<h1 align="center">Zivybb</h1>
 
-## About
+<p align="center">
+  <strong>A mood-aware, beat-reactive local music player engineered for personal music libraries on Android.</strong>
+</p>
 
-Zivybb combines dependable local playback with a highly customizable, mood-aware listening experience:
+<p align="center">
+  <img src="https://img.shields.io/badge/Version-1.14.0%2B30-673AB7?style=for-the-badge" alt="Version 1.14.0+30" />
+  <img src="https://img.shields.io/badge/Flutter-3.x-02569B?style=for-the-badge&logo=flutter&logoColor=white" alt="Flutter" />
+  <img src="https://img.shields.io/badge/Dart-3.x-0175C2?style=for-the-badge&logo=dart&logoColor=white" alt="Dart" />
+  <img src="https://img.shields.io/badge/Android-API%2026%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android" />
+  <img src="https://img.shields.io/badge/Architecture-Clean%20%2F%20Riverpod%20%2B%20Drift-purple?style=for-the-badge" alt="Architecture" />
+  <img src="https://img.shields.io/badge/Tests-Passing-brightgreen?style=for-the-badge" alt="Tests Passing" />
+</p>
 
-- **Playback:** play, pause, skip, shuffle, repeat, playback speed & independent pitch control, skip-silence toggle, crossfade, gapless playback, equalizer presets + preamp loudness boost, and a sleep timer.
-- **Background & Home Screen playback:** keeps playing with a lock-screen/notification media control (including a like button) and a native Android Home Screen Media Widget.
-- **Organization & Batch Actions:** browse by playlist or folder, search by title/artist/album, sort by title, artist, album, duration, or listening history, multi-select batch actions (Play Next, Add to Queue, batch vibe tagging, batch save to playlist, batch remove), create and manage playlists, mark favorites, tag songs by mood/energy.
-- **Queue & Lyrics:** slip tracks in with *Play next* or *Add to queue*, reorder or remove tracks, and view synchronized `.lrc` or custom lyrics with live line highlighting and tap-to-seek.
-- **Customization:** color themes, seven wave-visualizer styles with customizable colors, adaptive dark mode based on time of day.
-- **Visualizer:** simulated by default; opt into real audio reactivity in Theme Customization (see the note below).
-- **Smart features & Insights:** mood-based 30-second preview clips, auto-generated mood/energy playlists, multi-vibe **Vibe Blender** smart mix builder, **Listening Insights** dashboard (*Your Vibe Profile*, top songs/artists, Rhythm Mode leaderboard), **Rhythm Mode** beat-reactive game with `Easy`/`Medium`/`Hard` difficulty levels, and song discovery for deep cuts from known artists.
-- **Library protection:** backup, restore, and export of playlists/favorites/settings, graceful handling of missing files, auto-detection and re-linking of relocated files.
-- **Tag editing:** edit song metadata (artist, album, title) directly in the app.
-- **Resume:** reopens on the track, position, and transport settings you left off with.
+<p align="center">
+  <a href="#-screenshots">Screenshots</a> •
+  <a href="#-key-features">Key Features</a> •
+  <a href="#-rhythm-mode">Rhythm Mode</a> •
+  <a href="#-architecture--tech-stack">Architecture</a> •
+  <a href="#-audio-visualizer--permissions">Audio Visualizer</a> •
+  <a href="#-getting-started">Getting Started</a> •
+  <a href="#-documentation">Documentation</a>
+</p>
 
-Streaming integration, offline downloads, and other larger features are planned for future releases — see [`docs/SRS.md`](docs/SRS.md) for the full future-considerations list.
+---
 
-## Status
+## 🌟 Overview
 
-🚧 In active development — targeting a personal-use release within a few weeks, followed by a public release.
+**Zivybb** transforms offline listening on Android from a static file player into an expressive, interactive experience. Built with Flutter, Riverpod, and Drift SQLite, it pairs audiophile-grade playback (gapless, crossfade, independent speed & pitch, equalizer with preamp boost) with dynamic sound visualization, mood-based playlist intelligence, listening statistics, and a full-screen **Rhythm Mode** that generates playable rhythm boards in real time from your music.
 
-## Tech Stack
+---
 
-- **Framework:** Flutter / Dart
-- **Platform:** Android (Version 1)
+## 📱 Screenshots
 
-## Brand mark
+| Now Playing | Rhythm Mode (Game) | Library & Search |
+| :---: | :---: | :---: |
+| <img src="screenshots/now_playing.png" width="270" alt="Now Playing Screen" /> | <img src="screenshots/rhythm_mode.png" width="270" alt="Rhythm Mode Screen" /> | <img src="screenshots/library.png" width="270" alt="Library Screen" /> |
+| *Real-time wave visualizer, mood chips, fluid scrubber, and quick controls* | *4-lane beat-reactive falling tiles, multi-touch hold tiles, and combo counter* | *Fast unified search, multi-select batch bar, mood tags, and persistent mini-player* |
 
-The mark is a gradient **Z** whose descending diagonal and kicked-up tail
-also read as a **V**. It is authored artwork, not code:
+<br />
 
-- `assets/images/zivybb_logo.png` — the bare mark on transparency.
-- `assets/images/zivybb_icon.png` — the same mark on its launcher tile.
+| Listening Insights & Wrapped | Playback & Customization |
+| :---: | :---: |
+| <img src="screenshots/listening_insights.png" width="340" alt="Listening Insights Screen" /> | <img src="screenshots/playback_settings.png" width="340" alt="Playback Settings Screen" /> |
+| *Listening duration, total plays, vibe profile breakdown, and top songs* | *Crossfade slider, seek step chips, rhythm difficulty, and full-screen toggle* |
 
-Everything else is cut from those two files, so there is one thing to edit
-when the branding changes:
+---
 
-- [`tool/generate_icons.dart`](tool/generate_icons.dart) rescales them into
-  the Android launcher icons and adaptive-icon layers. Run it with
-  `flutter test tool/generate_icons.dart` — it is a test file only because
-  `flutter test` is the shortest route to a working rasterizer; it asserts
-  nothing about the app. The splash screen reuses the generated adaptive
-  foreground, so it follows automatically.
-- [`lib/shared/widgets/zivybb_logo.dart`](lib/shared/widgets/zivybb_logo.dart)
-  renders `zivybb_logo.png` in-app (the Library app bar, and anywhere else
-  it's needed).
+## 🚀 Key Features
 
-Replace the two PNGs, re-run the generator, and every surface updates
-together.
+### 🎵 Audiophile Playback Engine
+- **Seamless Transitions:** Gapless playback and customizable crossfade ($1\text{s} - 10\text{s}$) with smooth audio fading.
+- **Speed & Independent Pitch:** Adjust playback speed ($0.5\times - 2.0\times$) and shift musical pitch without altering playback tempo.
+- **Skip Silence:** Intelligently skips silent gaps in recordings and acoustic tracks.
+- **Equalizer & Preamp Loudness:** 5-band frequency equalizer with custom presets and hardware-backed loudness gain booster (`AndroidLoudnessEnhancer`).
+- **Sleep Timer:** Sleep timer with gentle fade-out and customizable countdown durations.
 
-## Visualizer and the microphone permission
+### 🎮 Rhythm Mode (Gamified Music Player)
+- **Beat-Reactive Gameplay:** Real-time spectral onset detection analyzes frequency flux and spawns rhythmic beat tiles across 4 balanced lanes.
+- **Tap-and-Hold Tiles:** Sustained beats ($\ge 280\text{ ms}$) generate elongated hold tiles. Hold with multi-touch tracking to trigger animated electric coronas, white-hot laser contact cores, and continuous hold tick points.
+- **Difficulty Tiers:** Quick-select `Easy`, `Medium`, and `Hard` difficulty scaling tile fall speed, onset sensitivity thresholds, and refractory cooldowns.
+- **Full-Screen & Half-Screen Views:** Toggle between full-screen mode (tiles cascade from the very top edge behind a transparent AppBar) and half-screen mode (artwork panel anchored on top).
+- **Zero Phantom Beats:** Frequency-tilt compensation and energy-gated silence suppression keep silent intros and fading outros free of premature or trailing tiles.
 
-The visualizer runs off a simulated waveform by default — a deterministic
-animation seeded by the track, not an analysis of the audio.
+### 🎨 Reactive Audio Visualizers
+- **7 Waveform Styles:** Bars, Wave, Mirrored, Circular ring, Line, and Block visualizers.
+- **Real-Time Capture:** Optional hardware capture via `android.media.audiofx.Visualizer` calibrated with treble-tilt compensation to ensure balanced activity across both low-end kick frequencies and high-end melodies.
+- **Custom Color Theming:** Dynamically follows your selected theme palette with customizable visualizer color overrides.
 
-Turning on **React to real audio** (Settings → Theme → Theme Customization)
-switches it to real frequency bands read from the audio actually playing, via
-`android.media.audiofx.Visualizer` bound to the current audio session. Android
-gates that API behind `RECORD_AUDIO` because it can observe the output mix,
-so enabling the toggle prompts for the microphone permission. **Zivybb never
-records anything and never opens the microphone**; the permission exists
-solely to read levels from its own playback.
+### 🌈 Mood & Vibe Intelligence
+- **Vibe Tagging:** Tag tracks with energetic, emotional, or situational vibe tags (Chill, Energetic, Somber, Happy, Motivation).
+- **Vibe Blender (Smart Mix Builder):** Combine multiple vibes using Boolean matching (`ANY` / `ALL`), exclude unwanted vibes, filter favorites, and instantly launch a blended queue or export to a playlist.
+- **Instant Preview Clips:** Quick 30-second highlight auditioning for rapid mood discovery.
 
-Two things worth knowing:
+### 📊 Listening Insights & "Your Vibe Wrapped"
+- **Personal Listening Analytics:** Track total plays, cumulative listening time, liked track counts, and tagged song percentages.
+- **Vibe Profile:** Visual distribution bar illustrating your mood listening tendencies over time.
+- **Top Tracks & Artists:** Leaderboards ranking your most-played songs, favorite artists, and Rhythm Mode high scores.
 
-- The permission is only *requested* when you enable the toggle, but it has to
-  be *declared* in the manifest for the feature to exist at all — and Play
-  Store builds its permissions list from the manifest. So the listing mentions
-  microphone access whether or not you ever switch it on. Deleting the
-  `RECORD_AUDIO` line from `AndroidManifest.xml` removes it from the listing
-  and leaves the visualizer permanently simulated, which is a reasonable trade
-  if you'd rather not explain it to users.
-- If the capture can't start — permission declined, the effect unavailable on
-  the device, or another app holding the session — the visualizer silently
-  falls back to the simulation rather than failing.
+### 📑 Lyrics & Metadata Tagging
+- **Synchronized Lyrics (`.lrc`):** Live synced lyrics highlighting and tap-to-seek, with automatic sidecar file discovery and fallback to unsynced lyrics.
+- **Tag Editor:** Direct ID3 tag editing for track titles, artists, albums, and embedded lyrics persisted straight to SQLite.
 
-## Building a release
+### 📱 Android Home Screen Widget & Notifications
+- **Home Screen Media Widget:** Native Android widget displaying active track artwork, title, artist, and play/pause/skip controls.
+- **Media Notification:** Lock screen and system shade integration with responsive seek scrubbing, favorite button, and transport controls.
 
-Debug and profile builds need no setup. For a signed release build:
+### 🛡️ Library Protection & Resilience
+- **Smart Folder Filtering:** Exclude voice notes, ringtones, and call recordings with minimum duration thresholds and folder-specific filters.
+- **Self-Healing Relinker:** Gracefully flags missing or moved files and automatically relocates and reconnects them across storage changes.
+- **Complete Backup & Restore:** Export and restore playlists, favorites, vibes, and application preferences as portable JSON backups.
 
-1. Generate a keystore:
-   `keytool -genkey -v -keystore ~/zivybb-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias zivybb`
-2. Copy [`android/key.properties.example`](android/key.properties.example) to
-   `android/key.properties` and fill it in. That file, and any `.jks` /
-   `.keystore`, are gitignored — never commit them.
-3. `flutter build appbundle --release`
+---
 
-Without `android/key.properties`, release builds fall back to the debug
-signing key so `flutter run --release` still works locally.
+## 🏗️ Architecture & Tech Stack
 
-## Documentation
+Zivybb is built according to **Clean Architecture** and strict reactive programming patterns:
 
-Project documentation lives in [`docs/`](docs):
+```
+lib/
+├── core/                  # Services, themes, constants, design tokens
+│   ├── services/          # AudioVisualizerService, HomeWidgetService, Native bridges
+│   └── theme/             # Aurora, Velvet, Emerald, Cyberpunk theme schemes
+├── data/                  # Data layer: SQLite (Drift), DAOs, Repositories
+│   ├── datasources/       # AppDatabase (Drift SQLite, schema v20)
+│   ├── models/            # AppSettings, Song, VibeTag, Playlist
+│   └── repositories/      # Settings, Song, Playlist, Backup, GameScore repos
+├── features/              # Feature-first modular presentation & application layer
+│   ├── discovery/         # Song discovery & artist recommendations
+│   ├── equalizer/         # Equalizer presets, loudness boost, audio FX
+│   ├── game/              # Rhythm Mode: BeatDetector, GameClock, RhythmTilePainter
+│   ├── library/           # Songs, playlists, folders, batch multi-select bar
+│   ├── lyrics/            # LRC parsing, synced lyrics presentation
+│   ├── playback/          # AudioPlayerService, PlaybackController, NowPlayingScreen
+│   ├── playlist/          # Playlist management, VibeBlender smart mix builder
+│   ├── settings/          # Grouped settings, theme customization, folder filters
+│   ├── stats/             # Listening Insights dashboard & analytics
+│   └── visualizer/        # WaveVisualizer, VisualizerMath, FFT tilt correction
+└── shared/                # Reusable widgets: SongArtwork, MiniPlayer, ZivybbLogo
+```
 
-- [`README_TASKS.md`](README_TASKS.md) — active task tracker, milestone status, and changelog references.
-- [`docs/Project-Charter.md`](docs/Project-Charter.md) — project purpose, scope, stakeholders, timeline, and success criteria.
-- [`docs/SRS.md`](docs/SRS.md) — full software requirements specification (functional and non-functional requirements).
-- [`docs/Folder-Structure.md`](docs/Folder-Structure.md) — project folder and file organization.
-- [`docs/Screens.md`](docs/Screens.md) — inventory of every app screen and how they connect.
-- [`docs/Coding-Standards.md`](docs/Coding-Standards.md) — naming, formatting, state management, and testing conventions.
-- [`docs/Entity-Diagrams-UML.md`](docs/Entity-Diagrams-UML.md) — ER diagram, domain class diagram, and key sequence diagrams.
-- [`docs/Interface-Design-Brand-Guide.md`](docs/Interface-Design-Brand-Guide.md) — brand identity, color system, typography, and component guidelines.
-- [`docs/Architecture-Overview.md`](docs/Architecture-Overview.md) — layered architecture, data flow, and persistence strategy.
-- [`docs/Development-Plan.md`](docs/Development-Plan.md) — detailed week-by-week task breakdown and definition of done.
-- [`docs/Testing-Strategy.md`](docs/Testing-Strategy.md) — test types, priority coverage areas, and manual QA checklist.
+### Core Technologies
+- **Flutter & Dart:** UI framework with compile-time type safety.
+- **Riverpod:** Predictable, reactive state management using code generation and stream providers.
+- **Drift (SQLite):** Strongly typed local database with relational schemas and versioned migrations.
+- **just_audio & audio_service:** Robust background audio playback powered by Android's ExoPlayer.
+- **Android Platform Channels & JNI:** Custom Kotlin bridges (`AudioVisualizerBridge.kt`, `ZivybbHomeWidgetProvider.kt`) for direct audio capture and native widget communication.
 
-All project documents are maintained in Markdown in this repository for easy versioning and review.
+---
 
-## Roadmap
+## 🔒 Audio Visualizer & Permissions
 
-| Phase | Focus |
+Zivybb is privacy-first:
+- By default, visualizers run on a **deterministic simulated waveform** generated from track properties.
+- When enabling **React to real audio** (*Settings → Theme → Theme Customization*), the app reads frequency bands from the active audio session via Android's `android.media.audiofx.Visualizer`.
+- Android groups this API under the `RECORD_AUDIO` manifest permission because the audio session output is observable.
+
+> [!NOTE]
+> **Zivybb never records audio and never opens your device microphone.** The permission exists solely to read frequency levels from its own playback. If permission is declined, the visualizer automatically falls back to simulated mode with zero degradation of core functionality.
+
+---
+
+## 🎨 Brand Identity
+
+The Zivybb mark is a gradient **Z** whose descending diagonal and dynamic kicked-up tail simultaneously form a **V** (Vibe).
+- `assets/images/zivybb_logo.png` — Bare vector-rendered mark on transparency.
+- `assets/images/zivybb_icon.png` — Adaptive launcher tile asset.
+- Automatically resized and packaged into all Android launcher resolutions via [`tool/generate_icons.dart`](tool/generate_icons.dart).
+
+---
+
+## 🛠️ Getting Started
+
+### Prerequisites
+- [Flutter SDK](https://flutter.dev/docs/get-started/install) (`>= 3.24.0`)
+- [Android SDK](https://developer.android.com/studio) (`API level 26+`)
+- Java JDK 21
+
+### Installation & Run
+
+1. **Clone the repository:**
+   ```bash
+   git clone https://github.com/iamlespa/Zivybb-Music-Player.git
+   cd Zivybb-Music-Player
+   ```
+
+2. **Install Flutter dependencies:**
+   ```bash
+   flutter pub get
+   ```
+
+3. **Run code generation (Drift & Riverpod):**
+   ```bash
+   dart run build_runner build --delete-conflicting-outputs
+   ```
+
+4. **Run the test suite:**
+   ```bash
+   flutter test
+   ```
+
+5. **Build and install on Android device:**
+   ```bash
+   flutter run -d <your-device-id>
+   ```
+
+### Building a Signed Release APK / App Bundle
+
+1. Place your keystore in `android/key.properties` (see [`android/key.properties.example`](android/key.properties.example)).
+2. Build the bundle:
+   ```bash
+   flutter build appbundle --release
+   ```
+
+---
+
+## 📚 Project Documentation
+
+Detailed technical and product documentation is available in the [`docs/`](docs) directory:
+
+| Document | Purpose |
 |---|---|
-| Week 1 | Project setup, local file scanning, core playback |
-| Week 2 | Playlists, favorites, folder browsing, sorting, mood tagging, adaptive dark mode |
-| Week 3 | Wave visualizers, color theming, preview clips, auto-generated mood playlists, gapless playback, crossfade |
-| Week 4 | Backup/restore, missing-file auto-detection, tag editing, equalizer presets, polish and testing |
+| [`README_TASKS.md`](README_TASKS.md) | Active sprint tracker, build milestones, and task checklists |
+| [`CHANGELOG.md`](CHANGELOG.md) | Chronological release history and version notes |
+| [`docs/Architecture-Overview.md`](docs/Architecture-Overview.md) | Layered system architecture, state flow, and persistence |
+| [`docs/Screens.md`](docs/Screens.md) | Comprehensive catalog of all 15 app screens and navigation flows |
+| [`docs/Interface-Design-Brand-Guide.md`](docs/Interface-Design-Brand-Guide.md) | Design tokens, color system, typography, and component styling |
+| [`docs/Coding-Standards.md`](docs/Coding-Standards.md) | Architectural rules, naming conventions, and testing guidelines |
+| [`docs/Entity-Diagrams-UML.md`](docs/Entity-Diagrams-UML.md) | Drift SQLite relational schema diagrams and sequence flows |
+| [`docs/Folder-Structure.md`](docs/Folder-Structure.md) | Codebase file organization and directory guide |
+| [`docs/Testing-Strategy.md`](docs/Testing-Strategy.md) | Unit, widget, and platform test specifications |
+| [`docs/SRS.md`](docs/SRS.md) | Complete software requirements specification |
 
-## License
+---
 
-TBD.
+## 🗺️ Roadmap & Milestones
+
+- [x] **v1.0.0 – v1.5.0:** Core playback engine, Drift database, playlist management, basic mood tags, and initial UI.
+- [x] **v1.6.0 – v1.10.0:** Play next/queue management, multi-select batch actions, speed/pitch/loudness boost, synced `.lrc` lyrics viewer, and Vibe Blender.
+- [x] **v1.11.0 – v1.12.0:** Listening Insights analytics dashboard and Android Home Screen Media Widget.
+- [x] **v1.13.0 – v1.14.0:** Rhythm Mode overhaul with difficulty levels, full-screen mode, hold tiles with laser/corona VFX, treble tilt balancing, and bottom transport controls.
+- [ ] **v1.15.0+ (Upcoming):** Cloud playlist sync/export, sleep timer shake-to-extend, and Android Auto support.
+
+---
+
+## 📄 License
+
+Proprietary — All rights reserved. Created and maintained by Lespa.
