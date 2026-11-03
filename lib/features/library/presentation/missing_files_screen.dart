@@ -7,6 +7,7 @@ import '../../../shared/widgets/app_bar_icon_action.dart';
 import '../../../shared/widgets/gradient_app_bar.dart';
 import '../../../shared/widgets/mini_player.dart';
 import '../../playback/application/playback_controller.dart';
+import '../../settings/application/settings_controller.dart';
 
 /// Surfaces songs whose files could not be found, with the option to
 /// auto-detect relocated files or drop them from the library
@@ -24,7 +25,11 @@ class _MissingFilesScreenState extends ConsumerState<MissingFilesScreen> {
   Future<void> _scanForMatches() async {
     setState(() => _scanning = true);
     try {
-      await ref.read(missingFileServiceProvider).autoRelinkAll();
+      final includeVideos =
+          ref.read(settingsStreamProvider).value?.includeVideos ?? false;
+      await ref
+          .read(missingFileServiceProvider)
+          .autoRelinkAll(includeVideos: includeVideos);
     } finally {
       if (mounted) setState(() => _scanning = false);
     }

@@ -31,11 +31,18 @@ class MissingFileService {
   }
 
   /// Re-links every missing song it can find a match for.
-  Future<void> autoRelinkAll() async {
+  ///
+  /// Scans video files as well when [includeVideos] is true or when any of the
+  /// missing tracks is itself a video.
+  Future<void> autoRelinkAll({bool includeVideos = false}) async {
     final missing = await _songRepository.missingSongs();
     if (missing.isEmpty) return;
 
-    final deviceSongs = await _scanner.scanLibrary();
+    final shouldScanVideos =
+        includeVideos || missing.any((song) => song.isVideo);
+    final deviceSongs = await _scanner.scanLibrary(
+      includeVideos: shouldScanVideos,
+    );
     for (final song in missing) {
       final match = scanForMatch(song, deviceSongs);
       if (match != null) {

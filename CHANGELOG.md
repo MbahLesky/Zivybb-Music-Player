@@ -10,6 +10,16 @@ The 1.0.0 and 1.1.0 sections below are reconstructed from git history — the ve
 number was not maintained per-change before this policy existed, so they summarise a
 range of work rather than a single release.
 
+## 1.5.9 — 2026-11-03
+
+### Fixed
+- **Relocated file auto-relink creating duplicate song entries and ignoring video tracks.**
+  `SongRepository.relink` previously updated a missing song's `filePath` without checking
+  whether a subsequent device scan had already inserted a fresh row at the relocated path,
+  leaving two rows pointing to the same file. `relink` now merges any state from duplicate
+  rows at the target path and removes the duplicates in a transaction, and
+  `MissingFileService.autoRelinkAll` now includes videos when scanning for relocated tracks.
+
 ## 1.5.8 — 2026-11-03
 
 ### Fixed

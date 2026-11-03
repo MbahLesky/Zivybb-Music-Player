@@ -243,15 +243,79 @@ class SongRepository {
 
   /// Points a song at a newly found file location and clears [isMissing]
   /// (SRS F-5.4).
+  ///
+  /// If a device rescan already inserted a fresh row at [newFilePath] under a
+  /// new media-store ID before relink ran, merges any user state from that
+  /// duplicate row into [songId] and removes the duplicate so the library does
+  /// not end up with two entries for the same file.
   Future<void> relink(String songId, String newFilePath) {
-    return (_database.update(
-      _database.songs,
-    )..where((t) => t.id.equals(songId))).write(
-      SongsCompanion(
-        filePath: Value(newFilePath),
-        isMissing: const Value(false),
-      ),
-    );
+    return _database.transaction(() async {
+      final target = await (_database.select(
+        _database.songs,
+      )..where((t) => t.id.equals(songId))).getSingleOrNull();
+      if (target == null) return;
+
+      final duplicates =
+          await (_database.select(_database.songs)..where(
+                (t) => t.filePath.equals(newFilePath) & t.id.isNotValue(songId),
+              ))
+              .get();
+
+      var mergedLiked = target.isLiked;
+      var mergedPlayCount = target.playCount;
+
+      if (duplicates.isNotEmpty) {
+        final duplicateIds = [for (final dup in duplicates) dup.id];
+        for (final dup in duplicates) {
+          if (dup.isLiked) mergedLiked = true;
+          mergedPlayCount += dup.playCount;
+        }
+
+        final dupVibes = await (_database.select(
+          _database.songVibes,
+        )..where((t) => t.songId.isIn(duplicateIds))).get();
+        for (final vibe in dupVibes) {
+          await _database
+              .into(_database.songVibes)
+              .insert(
+                SongVibesCompanion.insert(
+                  songId: songId,
+                  vibeTagId: vibe.vibeTagId,
+                ),
+                mode: InsertMode.insertOrIgnore,
+              );
+        }
+
+        final dupPlaylistRows = await (_database.select(
+          _database.playlistSongs,
+        )..where((t) => t.songId.isIn(duplicateIds))).get();
+        for (final row in dupPlaylistRows) {
+          await _database
+              .into(_database.playlistSongs)
+              .insert(
+                PlaylistSongsCompanion.insert(
+                  playlistId: row.playlistId,
+                  songId: songId,
+                  position: row.position,
+                ),
+                mode: InsertMode.insertOrIgnore,
+              );
+        }
+
+        await _removeSongs(duplicateIds);
+      }
+
+      await (_database.update(
+        _database.songs,
+      )..where((t) => t.id.equals(songId))).write(
+        SongsCompanion(
+          filePath: Value(newFilePath),
+          isMissing: const Value(false),
+          isLiked: Value(mergedLiked),
+          playCount: Value(mergedPlayCount),
+        ),
+      );
+    });
   }
 
   /// Removes a song from the library entirely (Screens.md #14: "remove from
