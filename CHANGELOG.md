@@ -10,6 +10,17 @@ The 1.0.0 and 1.1.0 sections below are reconstructed from git history — the ve
 number was not maintained per-change before this policy existed, so they summarise a
 range of work rather than a single release.
 
+## 1.5.7 — 2026-11-03
+
+### Fixed
+- **Restoring a backup duplicating manual playlists.**
+  `BackupRepository.restoreFromJsonData` previously called `createPlaylist` unconditionally on
+  every restore, creating duplicate playlists with identical names whenever a backup was
+  restored over an existing library. Added playlist `id` serialization in `createBackup` and
+  `PlaylistRepository.upsertManualPlaylist` (matching by `id` or falling back to `name` for
+  older backups) so restores update existing manual playlists in place while preserving newer
+  playlists created since the backup.
+
 ## 1.5.6 — 2026-11-03
 
 ### Fixed

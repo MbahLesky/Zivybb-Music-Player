@@ -171,6 +171,7 @@ class BackupRepository {
       'playlists': [
         for (final entry in playlists)
           {
+            'id': entry.playlist.id,
             'name': entry.playlist.name,
             'songFilePaths': [for (final song in entry.songs) song.filePath],
           },
@@ -377,17 +378,17 @@ class BackupRepository {
 
     for (final entry in (data['playlists'] as List?) ?? const []) {
       final map = entry as Map<String, dynamic>;
-      final playlist = await _playlistRepository.createPlaylist(
-        map['name'] as String? ?? 'Restored playlist',
-      );
       final filePaths =
           (map['songFilePaths'] as List?)?.cast<String>() ?? const [];
-      for (final filePath in filePaths) {
-        final match = byFilePath[filePath];
-        if (match != null) {
-          await _playlistRepository.addSong(playlist.id, match.id);
-        }
-      }
+      final songIds = <String>[
+        for (final filePath in filePaths)
+          if (byFilePath[filePath] case final match?) match.id,
+      ];
+      await _playlistRepository.upsertManualPlaylist(
+        id: map['id'] as String?,
+        name: map['name'] as String? ?? 'Restored playlist',
+        songIds: songIds,
+      );
     }
   }
 

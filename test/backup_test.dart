@@ -378,6 +378,44 @@ void main() {
 
       expect(() => backups.restoreBackup(entry.id), throwsA(isA<StateError>()));
     });
+
+    test(
+      'updates existing manual playlists in place instead of duplicating them',
+      () async {
+        await seedLibraryState();
+        final entry = await backups.createBackup();
+
+        // Modify the existing playlist and create a new one after the backup.
+        final initialPlaylists = await playlists.allManualPlaylistsWithSongs();
+        final roadTrip = initialPlaylists.single.playlist;
+        await playlists.renamePlaylist(roadTrip.id, 'Edited Road Trip');
+        await playlists.addSong(roadTrip.id, 'b');
+
+        final newerPlaylist = await playlists.createPlaylist('Newer Mix');
+        await playlists.addSong(newerPlaylist.id, 'b');
+
+        // Restore the backup twice without wiping playlists in between.
+        await backups.restoreBackup(entry.id);
+        await backups.restoreBackup(entry.id);
+
+        final afterRestore = await playlists.allManualPlaylistsWithSongs();
+        final roadTripMatches = afterRestore
+            .where((p) => p.playlist.name == 'Road trip')
+            .toList();
+        expect(roadTripMatches.length, 1);
+        expect(roadTripMatches.single.playlist.id, roadTrip.id);
+        expect(
+          [for (final song in roadTripMatches.single.songs) song.id],
+          ['a', 'c'],
+        );
+
+        // Newer playlist created after the backup is preserved.
+        expect(
+          afterRestore.any((p) => p.playlist.id == newerPlaylist.id),
+          isTrue,
+        );
+      },
+    );
   });
 
   group('settings and the equalizer curve', () {
