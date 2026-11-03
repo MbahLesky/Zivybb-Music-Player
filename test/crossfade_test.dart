@@ -158,6 +158,12 @@ class _FakeAudioPlayer implements AudioPlayer {
   Future<void> removeAudioSourceAt(int index) async {}
 
   @override
+  Future<void> insertAudioSources(
+    int index,
+    List<AudioSource> children,
+  ) async {}
+
+  @override
   Future<void> dispose() async {
     await errorController.close();
     await positionController.close();
@@ -509,6 +515,36 @@ void main() {
 
         await expectLater(service.seekToNext(), completes);
         expect(players[1].loadedUri.toString(), contains('track_0.mp3'));
+      },
+    );
+
+    test(
+      'insertQueueItems with playNext places the inserted track next in play order',
+      () async {
+        final players = <_FakeAudioPlayer>[];
+        _FakeAudioPlayer createPlayer() {
+          final p = _FakeAudioPlayer();
+          players.add(p);
+          return p;
+        }
+
+        final service = AudioPlayerService(
+          player: createPlayer(),
+          fadePlayerFactory: createPlayer,
+        );
+        addTearDown(service.dispose);
+
+        await service.setCrossfadeSettings(
+          enabled: true,
+          duration: const Duration(seconds: 12),
+        );
+        await service.loadQueue([_song(0), _song(2)], initialIndex: 0);
+        await service.play();
+
+        await service.insertQueueItems(1, [_song(1)], playNext: true);
+        await service.seekToNext();
+
+        expect(players[2].loadedUri.toString(), contains('track_1.mp3'));
       },
     );
   });

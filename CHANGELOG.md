@@ -10,6 +10,17 @@ The 1.0.0 and 1.1.0 sections below are reconstructed from git history — the ve
 number was not maintained per-change before this policy existed, so they summarise a
 range of work rather than a single release.
 
+## 1.6.0 — 2026-11-03
+
+### Added
+- **"Play next" and "Add to queue" actions across song lists and Discovery.**
+  Added `AudioPlayerService.insertQueueItems`, `PlaybackController.playNext`, and
+  `PlaybackController.addToQueue` so songs can be slipped directly after the current track or
+  appended to the end of the queue without interrupting playback (preserving play order even in
+  shuffle and crossfade modes). Expanded `SongListTile`'s long-press sheet with *Play next*,
+  *Add to queue*, *Save to playlist*, *Vibe tags*, and *Edit tags*, and added quick queue
+  actions to `SongDiscoveryScreen`.
+
 ## 1.5.12 — 2026-11-03
 
 ### Fixed

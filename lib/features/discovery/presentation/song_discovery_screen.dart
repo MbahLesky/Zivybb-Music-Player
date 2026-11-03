@@ -88,6 +88,40 @@ class SongDiscoveryScreen extends ConsumerWidget {
                             .playQueue(songs, startIndex: index),
                       ),
                       IconButton(
+                        icon: const Icon(Icons.playlist_play),
+                        tooltip: 'Play next',
+                        onPressed: () async {
+                          await ref
+                              .read(playbackControllerProvider.notifier)
+                              .playNextSong(song);
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('Playing "${song.title}" next.'),
+                              ),
+                            );
+                          }
+                        },
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.add_to_queue_outlined),
+                        tooltip: 'Add to queue',
+                        onPressed: () async {
+                          await ref
+                              .read(playbackControllerProvider.notifier)
+                              .addSongToQueue(song);
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  'Added "${song.title}" to queue.',
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                      ),
+                      IconButton(
                         icon: const Icon(Icons.playlist_add),
                         tooltip: 'Add to playlist',
                         onPressed: () =>

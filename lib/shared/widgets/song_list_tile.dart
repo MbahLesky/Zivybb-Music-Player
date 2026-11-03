@@ -5,6 +5,9 @@ import '../../data/models/song.dart';
 import '../../data/repositories/song_repository.dart';
 import '../../features/library/presentation/song_delete_actions.dart';
 import '../../features/playback/application/playback_controller.dart';
+import '../../features/playlists/presentation/save_to_playlist_sheet.dart';
+import '../../features/tag_editor/presentation/tag_editor_screen.dart';
+import '../../features/vibe_tagging/presentation/vibe_tagging_screen.dart';
 import 'song_artwork.dart';
 import 'vibe_chips.dart';
 
@@ -34,42 +37,80 @@ class SongListTile extends ConsumerWidget {
 
   static const _artworkSize = 48.0;
 
-  /// Offers the destructive actions on long-press rather than from a
-  /// permanent overflow button: they are rare, and a third control on every
-  /// row would crowd out the like toggle that isn't.
+  /// Offers queue, playlist, tagging, and destructive actions on long-press
+  /// rather than from a permanent overflow button: a third control on every
+  /// row would crowd out the like toggle.
   Future<void> _showActions(BuildContext context, WidgetRef ref) async {
     final scheme = Theme.of(context).colorScheme;
     final action = await showModalBottomSheet<_SongTileAction>(
       context: context,
+      isScrollControlled: true,
       builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              title: Text(song.title, maxLines: 1),
-              subtitle: Text(song.artist, maxLines: 1),
-            ),
-            const Divider(height: 1),
-            ListTile(
-              leading: const Icon(Icons.playlist_remove_outlined),
-              title: const Text('Remove from library'),
-              subtitle: const Text('Keeps the file on your device'),
-              onTap: () => Navigator.of(
-                sheetContext,
-              ).pop(_SongTileAction.removeFromLibrary),
-            ),
-            ListTile(
-              leading: Icon(Icons.delete_forever_outlined, color: scheme.error),
-              title: Text(
-                'Delete from device',
-                style: TextStyle(color: scheme.error),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                title: Text(song.title, maxLines: 1),
+                subtitle: Text(song.artist, maxLines: 1),
               ),
-              subtitle: const Text('Deletes the file permanently'),
-              onTap: () => Navigator.of(
-                sheetContext,
-              ).pop(_SongTileAction.deleteFromDevice),
-            ),
-          ],
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.playlist_play),
+                title: const Text('Play next'),
+                onTap: () =>
+                    Navigator.of(sheetContext).pop(_SongTileAction.playNext),
+              ),
+              ListTile(
+                leading: const Icon(Icons.add_to_queue_outlined),
+                title: const Text('Add to queue'),
+                onTap: () =>
+                    Navigator.of(sheetContext).pop(_SongTileAction.addToQueue),
+              ),
+              ListTile(
+                leading: const Icon(Icons.playlist_add),
+                title: const Text('Save to playlist'),
+                onTap: () => Navigator.of(
+                  sheetContext,
+                ).pop(_SongTileAction.saveToPlaylist),
+              ),
+              ListTile(
+                leading: const Icon(Icons.sell_outlined),
+                title: const Text('Vibe tags'),
+                onTap: () =>
+                    Navigator.of(sheetContext).pop(_SongTileAction.vibeTags),
+              ),
+              ListTile(
+                leading: const Icon(Icons.edit_outlined),
+                title: const Text('Edit tags'),
+                onTap: () =>
+                    Navigator.of(sheetContext).pop(_SongTileAction.editTags),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.playlist_remove_outlined),
+                title: const Text('Remove from library'),
+                subtitle: const Text('Keeps the file on your device'),
+                onTap: () => Navigator.of(
+                  sheetContext,
+                ).pop(_SongTileAction.removeFromLibrary),
+              ),
+              ListTile(
+                leading: Icon(
+                  Icons.delete_forever_outlined,
+                  color: scheme.error,
+                ),
+                title: Text(
+                  'Delete from device',
+                  style: TextStyle(color: scheme.error),
+                ),
+                subtitle: const Text('Deletes the file permanently'),
+                onTap: () => Navigator.of(
+                  sheetContext,
+                ).pop(_SongTileAction.deleteFromDevice),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -78,6 +119,30 @@ class SongListTile extends ConsumerWidget {
     if (!context.mounted || action == null) return;
 
     switch (action) {
+      case _SongTileAction.playNext:
+        await ref.read(playbackControllerProvider.notifier).playNextSong(song);
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Playing "${song.title}" next.')),
+          );
+        }
+      case _SongTileAction.addToQueue:
+        await ref
+            .read(playbackControllerProvider.notifier)
+            .addSongToQueue(song);
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Added "${song.title}" to queue.')),
+          );
+        }
+      case _SongTileAction.saveToPlaylist:
+        await SaveToPlaylistSheet.show(context, song);
+      case _SongTileAction.vibeTags:
+        await VibeTaggingSheet.show(context, song);
+      case _SongTileAction.editTags:
+        await Navigator.of(
+          context,
+        ).push(MaterialPageRoute(builder: (_) => TagEditorScreen(song: song)));
       case _SongTileAction.removeFromLibrary:
         await confirmAndRemoveFromLibrary(context, ref, song);
       case _SongTileAction.deleteFromDevice:
@@ -231,4 +296,12 @@ class SongListTile extends ConsumerWidget {
 }
 
 /// The choices [SongListTile]'s long-press sheet offers.
-enum _SongTileAction { removeFromLibrary, deleteFromDevice }
+enum _SongTileAction {
+  playNext,
+  addToQueue,
+  saveToPlaylist,
+  vibeTags,
+  editTags,
+  removeFromLibrary,
+  deleteFromDevice,
+}

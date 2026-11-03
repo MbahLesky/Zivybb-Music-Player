@@ -393,6 +393,57 @@ class AudioPlayerService {
     }
   }
 
+  /// Inserts [songs] into the active queue at [index] without interrupting
+  /// the currently playing track. When [playNext] is true, the inserted tracks
+  /// are placed immediately after the current position in [_order] even when
+  /// shuffle is enabled.
+  Future<void> insertQueueItems(
+    int index,
+    List<Song> songs, {
+    bool playNext = false,
+  }) async {
+    if (songs.isEmpty) return;
+    if (_queue.isEmpty) {
+      await loadQueue(songs, initialIndex: 0);
+      return;
+    }
+
+    final targetIndex = index.clamp(0, _queue.length);
+    final oldCurrentIndex = _currentIndex.clamp(0, _queue.length - 1);
+    _queue = [..._queue]..insertAll(targetIndex, songs);
+    _currentIndex = targetIndex <= oldCurrentIndex
+        ? oldCurrentIndex + songs.length
+        : oldCurrentIndex;
+
+    if (_order.isEmpty) {
+      _rebuildOrder();
+    } else {
+      final shiftedOrder = [
+        for (final idx in _order) idx >= targetIndex ? idx + songs.length : idx,
+      ];
+      final currentOrderPos = shiftedOrder.indexOf(_currentIndex);
+      final insertOrderPos = playNext && currentOrderPos >= 0
+          ? currentOrderPos + 1
+          : shiftedOrder.length;
+      final newIndices = [
+        for (var i = 0; i < songs.length; i++) targetIndex + i,
+      ];
+      shiftedOrder.insertAll(insertOrderPos, newIndices);
+      _order = shiftedOrder;
+      _orderPos = _order.indexOf(_currentIndex);
+    }
+
+    if (_crossfadeEnabled) {
+      if (_fadeRampInProgress) _cancelRamp();
+      _currentIndexController.add(_currentIndex);
+      return;
+    }
+
+    await _gaplessPlayer.insertAudioSources(targetIndex, [
+      for (final song in songs) AudioSource.uri(Uri.file(song.filePath)),
+    ]);
+  }
+
   /// Moves the queue item at [oldIndex] to [newIndex] (Queue screen reorder).
   Future<void> moveQueueItem(int oldIndex, int newIndex) async {
     if (oldIndex == newIndex) return;

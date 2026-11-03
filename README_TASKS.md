@@ -4,6 +4,22 @@ This document tracks all active, upcoming, and completed tasks for Zivybb. Every
 
 ---
 
+## Active Milestone: v1.6.x – v1.12.x Feature Additions
+
+### Tasks Overview
+
+| # | Task | Status | Scale / Type | Version | Notes |
+|---|---|---|---|---|---|
+| 1 | Play Next & Add to Queue Actions | [Completed] | Feature (Minor) | `1.6.0+22` | Added `AudioPlayerService.insertQueueItems`, `PlaybackController.playNext`/`addToQueue`, expanded `SongListTile` long-press sheet, and added queue actions to `SongDiscoveryScreen`. |
+| 2 | Multi-Select Batch Actions in Library & Playlists | [Pending] | Feature (Minor) | — | Batch vibe tagging, batch save to playlist, batch Play Next / Add to Queue, and batch removal. |
+| 3 | Audio Effects Expansion: Pitch, Skip Silence & Loudness Boost | [Pending] | Feature (Minor) | — | Independent pitch control, skip-silence toggle, and Android LoudnessEnhancer preamp gain. |
+| 4 | Synchronized / Embedded Lyrics Viewer (`.lrc` & Manual Lyrics) | [Pending] | Feature (Minor) | — | `.lrc` parser + sidecar detection, SQLite lyrics field, synced lyrics view on Now Playing with tap-to-seek, and lyrics editing in Tag Editor. |
+| 5 | Multi-Vibe Smart Mix Builder ("Vibe Blender") | [Pending] | Feature (Minor) | — | Combine multiple vibes (`ANY`/`ALL`, exclude vibes, liked filter) to play, shuffle, or save as a playlist. |
+| 6 | Listening Stats & "Your Vibe Wrapped" Insights Dashboard | [Pending] | Feature (Minor) | — | Top songs, artists, albums, vibe breakdown, and Rhythm Mode high-score leaderboard. |
+| 7 | Android Home Screen Media Widget (`TODO 2`) | [Pending] | Feature (Minor) | — | Native Android AppWidgetProvider with track metadata, like state, and transport controls wired to `ZivybbAudioHandler`. |
+
+---
+
 ## Completed Milestone: v1.5.2 – v1.5.12 (Builds 11–21) — Bug & Glitch Fixes
 
 ### Tasks Overview

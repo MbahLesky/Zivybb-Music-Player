@@ -288,6 +288,49 @@ class PlaybackController extends Notifier<PlaybackState> {
     unawaited(saveSession());
   }
 
+  /// Inserts [songs] immediately after the currently playing track (or starts
+  /// playing them right away if the queue is currently empty).
+  Future<void> playNext(List<Song> songs) async {
+    if (songs.isEmpty) return;
+    if (state.queue.isEmpty) {
+      await playQueue(songs, startIndex: 0);
+      return;
+    }
+    final insertIndex = ((state.currentIndex ?? -1) + 1).clamp(
+      0,
+      state.queue.length,
+    );
+    final newQueue = [...state.queue]..insertAll(insertIndex, songs);
+    final currentIdx = state.currentIndex;
+    final adjustedIndex = currentIdx != null && insertIndex <= currentIdx
+        ? currentIdx + songs.length
+        : currentIdx;
+    state = state.copyWith(queue: newQueue, currentIndex: adjustedIndex);
+    await _player.insertQueueItems(insertIndex, songs, playNext: true);
+    unawaited(saveSession());
+  }
+
+  /// Single-song convenience wrapper for [playNext].
+  Future<void> playNextSong(Song song) => playNext([song]);
+
+  /// Appends [songs] to the end of the active playback queue (or starts
+  /// playing them right away if the queue is currently empty).
+  Future<void> addToQueue(List<Song> songs) async {
+    if (songs.isEmpty) return;
+    if (state.queue.isEmpty) {
+      await playQueue(songs, startIndex: 0);
+      return;
+    }
+    final insertIndex = state.queue.length;
+    final newQueue = [...state.queue, ...songs];
+    state = state.copyWith(queue: newQueue);
+    await _player.insertQueueItems(insertIndex, songs);
+    unawaited(saveSession());
+  }
+
+  /// Single-song convenience wrapper for [addToQueue].
+  Future<void> addSongToQueue(Song song) => addToQueue([song]);
+
   /// Shuffles [queue] and plays it from the start, enabling shuffle mode
   /// if it isn't already on. Backs the home screen's "shuffle all" action
   /// and the folder/playlist shuffle headers (which pass
