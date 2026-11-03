@@ -116,7 +116,7 @@ void main() {
     RhythmTilePainter painterWith(List<GameTile> tiles, {double nowMs = 450}) {
       return RhythmTilePainter(
         tiles: tiles,
-        nowMs: nowMs,
+        nowMs: () => nowMs,
         laneCount: 4,
         color: const Color(0xFF673AB7),
         hitLineFraction: 0.82,
@@ -170,7 +170,7 @@ void main() {
     test('paints lane receptors and hit effects without throwing', () {
       final painter = RhythmTilePainter(
         tiles: [_tile(lane: 1, hitMs: 500)],
-        nowMs: 450,
+        nowMs: () => 450,
         laneCount: 4,
         color: const Color(0xFF673AB7),
         hitLineFraction: 0.82,
@@ -414,6 +414,49 @@ void main() {
       );
       await _teardown(tester);
     });
+
+    testWidgets(
+      'RhythmTilePainter reads live game clock so tiles descend across frames',
+      (tester) async {
+        // Regression test: RhythmTilePainter previously received `_clock.nowMs`
+        // by value at build time (`0.0`), while repaints were driven solely by
+        // `_repaint` without rebuilding `_TileField`, freezing all painted tiles
+        // at their t=0 coordinates.
+        final database = AppDatabase.connect(NativeDatabase.memory());
+        addTearDown(database.close);
+        final song = fakeSong();
+        await _seedSong(database, song);
+
+        await tester.pumpWidget(
+          wrap(database: database, playback: playingState(song), bands: null),
+        );
+        await tester.pump();
+
+        RhythmTilePainter? findPainter() {
+          for (final paint in tester.widgetList<CustomPaint>(
+            find.byType(CustomPaint),
+          )) {
+            final painter = paint.painter;
+            if (painter is RhythmTilePainter) return painter;
+          }
+          return null;
+        }
+
+        final initialPainter = findPainter();
+        expect(initialPainter, isNotNull);
+        final t0 = initialPainter!.nowMs();
+
+        await tester.pump(const Duration(milliseconds: 250));
+        final t1 = findPainter()!.nowMs();
+        await tester.pump(const Duration(milliseconds: 250));
+        final t2 = findPainter()!.nowMs();
+
+        expect(t1, greaterThan(t0));
+        expect(t2, greaterThan(t1));
+
+        await _teardown(tester);
+      },
+    );
   });
 
   group('the equalizer moved off the Now Playing app bar', () {

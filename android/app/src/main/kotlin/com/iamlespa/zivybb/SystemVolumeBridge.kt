@@ -1,4 +1,4 @@
-package com.iamlespa.app.zivybb
+package com.iamlespa.zivybb
 
 import android.content.Context
 import android.media.AudioManager

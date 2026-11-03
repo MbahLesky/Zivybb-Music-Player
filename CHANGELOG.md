@@ -10,6 +10,22 @@ The 1.0.0 and 1.1.0 sections below are reconstructed from git history — the ve
 number was not maintained per-change before this policy existed, so they summarise a
 range of work rather than a single release.
 
+## 1.5.2 — 2026-11-03
+
+### Changed
+- **Application ID updated to `com.iamlespa.zivybb`.** Updated Android `applicationId`
+  and `namespace`, moved Kotlin package to `com.iamlespa.zivybb`, updated iOS
+  bundle identifiers, and updated the foreground audio notification channel ID to
+  `com.iamlespa.zivybb.audio`.
+
+### Fixed
+- **Rhythm game tiles, lane flashes, and hit effects frozen at `t = 0`.**
+  `RhythmTilePainter` previously received `_clock.nowMs` by value (`double`) when
+  `_TileField` built (`0.0`), while frame ticks triggered repaints via `_repaint`
+  without calling `setState`. `RhythmTilePainter` now reads the live game clock via
+  a `double Function() nowMs` callback on every paint pass so falling tiles, lane
+  receptor pulses, and hit burst animations advance smoothly each frame.
+
 ## 1.5.1 — 2026-10-25
 
 ### Fixed

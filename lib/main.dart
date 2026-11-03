@@ -15,7 +15,7 @@ Future<void> main() async {
   await AudioService.init(
     builder: () => container.read(audioHandlerProvider),
     config: const AudioServiceConfig(
-      androidNotificationChannelId: 'com.iamlespa.app.zivybb.audio',
+      androidNotificationChannelId: 'com.iamlespa.zivybb.audio',
       androidNotificationChannelName: 'Zivybb playback',
       // Must be a flat monochrome drawable. The default — mipmap/ic_launcher —
       // is an adaptive icon on Android 8+, which SystemUI cannot turn into a

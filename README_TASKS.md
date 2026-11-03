@@ -4,6 +4,27 @@ This document tracks all active, upcoming, and completed tasks for Zivybb. Every
 
 ---
 
+## Active Milestone: v1.5.x Bug & Glitch Fixes
+
+### Tasks Overview
+
+| # | Task | Status | Scale / Type | Version | Notes |
+|---|---|---|---|---|---|
+| 0 | Change App ID to `com.iamlespa.zivybb` | [Completed] | Configuration | `1.5.2+11` | Updated Android `applicationId` & `namespace`, moved Kotlin package to `com/iamlespa/zivybb`, updated iOS `PRODUCT_BUNDLE_IDENTIFIER`, and updated notification channel ID to `com.iamlespa.zivybb.audio`. |
+| 1 | Rhythm Game: Fix `nowMs` passed by value to `RhythmTilePainter` | [Completed] | Bug Fix (Critical) | `1.5.2+11` | Changed `RhythmTilePainter.nowMs` to `double Function() nowMs` so tiles, lane flashes, receptor pulses, and hit effects read the live game clock on every repaint. Added regression test in `test/rhythm_game_test.dart`. |
+| 2 | Crossfade: Fix preload error & `_hardSwapTo` error handling | [Pending] | Bug Fix (Critical) | — | Advance `_orderPos`/`_currentIndex` properly and emit failed index on `_hardSwapTo` / preload errors. |
+| 3 | Crossfade: Fix `RangeError` switching from gapless after queue edits | [Pending] | Bug Fix (Critical) | — | Rebuild `_order` in `_switchToCrossfadeEngine()` and keep `_currentIndex` valid on gapless queue edits. |
+| 4 | Playback Queue: Remove deleted/removed songs from active queue | [Pending] | Bug Fix (High) | — | Add `PlaybackController.removeSongById` and invoke when songs are removed or deleted. |
+| 5 | Theme Settings: Persist `AppThemeStyle` across restarts | [Pending] | Bug Fix (Medium) | — | Add `themeStyle` column to `Settings` table (schema v17), model, repository, backup, and controller. |
+| 6 | Backup/Restore: Prevent duplicating manual playlists on restore | [Pending] | Bug Fix (Medium) | — | Serialize playlist `id` and upsert/merge manual playlists on restore. |
+| 7 | System Notification: Sync lock screen progress on seek, speed & tag edits | [Pending] | Bug Fix (Medium) | — | Broadcast `speed`, seek jumps, and live song metadata updates in `ZivybbAudioHandler`. |
+| 8 | Missing Files: Pass `includeVideos` & deduplicate on `relink` | [Pending] | Bug Fix (Medium) | — | Forward `includeVideos` in `autoRelinkAll()` and clean up duplicate `filePath` rows in `SongRepository.relink()`. |
+| 9 | Library Search: Sync shared search box across screens | [Pending] | Bug Fix (Low) | — | Sync `TextEditingController` with `librarySearchQueryProvider` in `LibraryViewControls`. |
+| 10 | Folder Songs: Exclude ignored folder filter from badge count | [Pending] | Bug Fix (Low) | — | Ignore `deviceFolder` in `LibraryViewButton` badge count when `showFolderFilter` is `false`. |
+| 11 | Song Discovery: Fix empty library message & artist discovery ordering | [Pending] | Bug Fix (Low) | — | Distinguish empty library vs. no picks and prioritize lesser-played tracks from known artists. |
+
+---
+
 ## Completed Milestone: v1.5.1 (Build 10)
 
 ### Tasks Overview

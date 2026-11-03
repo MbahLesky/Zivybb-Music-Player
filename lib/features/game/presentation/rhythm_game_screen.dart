@@ -654,7 +654,7 @@ class _TileFieldState extends ConsumerState<_TileField>
                   size: Size.infinite,
                   painter: RhythmTilePainter(
                     tiles: _tiles,
-                    nowMs: _clock.nowMs,
+                    nowMs: () => _clock.nowMs,
                     laneCount: _laneCount,
                     color: color,
                     hitLineFraction: _hitLineFraction,

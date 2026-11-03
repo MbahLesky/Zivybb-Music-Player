@@ -39,7 +39,7 @@ class RhythmTilePainter extends CustomPainter {
   });
 
   final List<GameTile> tiles;
-  final double nowMs;
+  final double Function() nowMs;
   final int laneCount;
   final Color color;
 
@@ -67,13 +67,14 @@ class RhythmTilePainter extends CustomPainter {
 
     final laneWidth = size.width / laneCount;
     final hitLineY = size.height * hitLineFraction;
+    final now = nowMs();
 
     _paintLanes(canvas, size, laneWidth);
-    _paintFlashes(canvas, size, laneWidth);
-    _paintReceptors(canvas, size, laneWidth, hitLineY);
-    _paintTiles(canvas, size, laneWidth, hitLineY);
+    _paintFlashes(canvas, size, laneWidth, now);
+    _paintReceptors(canvas, size, laneWidth, hitLineY, now);
+    _paintTiles(canvas, size, laneWidth, hitLineY, now);
     _paintHitLine(canvas, size, hitLineY);
-    _paintHitEffects(canvas, size, laneWidth);
+    _paintHitEffects(canvas, size, laneWidth, now);
   }
 
   void _paintLanes(Canvas canvas, Size size, double laneWidth) {
@@ -86,10 +87,10 @@ class RhythmTilePainter extends CustomPainter {
     }
   }
 
-  void _paintFlashes(Canvas canvas, Size size, double laneWidth) {
+  void _paintFlashes(Canvas canvas, Size size, double laneWidth, double now) {
     const flashMs = 220.0;
     flashes.forEach((lane, at) {
-      final age = nowMs - at;
+      final age = now - at;
       if (age < 0 || age > flashMs) return;
       final strength = 1 - age / flashMs;
       canvas.drawRect(
@@ -104,6 +105,7 @@ class RhythmTilePainter extends CustomPainter {
     Size size,
     double laneWidth,
     double hitLineY,
+    double now,
   ) {
     final inset = laneWidth * 0.12;
     const receptorHeight = 36.0;
@@ -133,7 +135,7 @@ class RhythmTilePainter extends CustomPainter {
       // Illumination pulse on tap
       final flashAt = flashes[lane];
       if (flashAt != null) {
-        final age = nowMs - flashAt;
+        final age = now - flashAt;
         if (age >= 0 && age <= 220) {
           final factor = 1.0 - (age / 220.0);
           canvas.drawRRect(
@@ -159,6 +161,7 @@ class RhythmTilePainter extends CustomPainter {
     Size size,
     double laneWidth,
     double hitLineY,
+    double now,
   ) {
     final inset = laneWidth * 0.12;
 
@@ -166,7 +169,7 @@ class RhythmTilePainter extends CustomPainter {
       if (tile.lane < 0 || tile.lane >= laneCount) continue;
 
       final head = TileGeometry.headY(
-        nowMs: nowMs,
+        nowMs: now,
         hitMs: tile.hitMs,
         travelMs: tile.travelMs,
         hitLineY: hitLineY,
@@ -225,10 +228,15 @@ class RhythmTilePainter extends CustomPainter {
     );
   }
 
-  void _paintHitEffects(Canvas canvas, Size size, double laneWidth) {
+  void _paintHitEffects(
+    Canvas canvas,
+    Size size,
+    double laneWidth,
+    double now,
+  ) {
     const durationMs = 320.0;
     for (final effect in hitEffects) {
-      final age = nowMs - effect.atMs;
+      final age = now - effect.atMs;
       if (age < 0 || age > durationMs) continue;
       final progress = age / durationMs;
       final alpha = (1.0 - progress).clamp(0.0, 1.0);
