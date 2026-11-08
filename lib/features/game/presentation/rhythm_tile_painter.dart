@@ -319,14 +319,10 @@ class RhythmTilePainter extends CustomPainter {
       canvas.drawRect(
         beamRect,
         Paint()
-          ..shader = ui.Gradient.linear(
-            Offset(0, topY),
-            Offset(0, hitLineY),
-            [
-              _accent.withValues(alpha: 0.05),
-              _accent.withValues(alpha: 0.30),
-            ],
-          ),
+          ..shader = ui.Gradient.linear(Offset(0, topY), Offset(0, hitLineY), [
+            _accent.withValues(alpha: 0.05),
+            _accent.withValues(alpha: 0.30),
+          ]),
       );
 
       // 2. Multi-ring pulsating energy corona at the receptor contact
@@ -353,7 +349,8 @@ class RhythmTilePainter extends CustomPainter {
       for (var s = 0; s < 6; s++) {
         final sparkPhase = (now * 0.015 + s * 1.1) % 1.0;
         final sparkDist = sparkPhase * 36.0;
-        final sparkAngle = -math.pi / 2 + (math.sin(s * 2.3 + now * 0.02)) * 0.6;
+        final sparkAngle =
+            -math.pi / 2 + (math.sin(s * 2.3 + now * 0.02)) * 0.6;
         final sx = cx + math.cos(sparkAngle) * sparkDist;
         final sy = cy + math.sin(sparkAngle) * sparkDist;
         final sparkAlpha = (1.0 - sparkPhase).clamp(0.0, 1.0);

@@ -10,6 +10,14 @@ The 1.0.0 and 1.1.0 sections below are reconstructed from git history — the ve
 number was not maintained per-change before this policy existed, so they summarise a
 range of work rather than a single release.
 
+## 1.15.0 — 2026-11-08
+
+### Added
+- **Version and build number in Settings:**
+  Added runtime version and build number detection powered by `package_info_plus` (`appInfoProvider`). Displayed prominently in `SettingsScreen` both in a dedicated "About" category card (`Version 1.15.0 (Build 31) • Licenses & app details`) and in a neat brand footer below settings cards.
+- **In-app About dialog & license viewer:**
+  Tapping the About card in `SettingsScreen` presents Flutter's native `AboutDialog` with the Zivybb application icon, release tag `v1.15.0+31`, copyright, application description, and open-source licenses viewer.
+
 ## 1.14.0 — 2026-11-03
 
 ### Added

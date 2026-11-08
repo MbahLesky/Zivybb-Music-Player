@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-1.14.0%2B30-673AB7?style=for-the-badge" alt="Version 1.14.0+30" />
+  <img src="https://img.shields.io/badge/Version-1.15.0%2B31-673AB7?style=for-the-badge" alt="Version 1.15.0+31" />
   <img src="https://img.shields.io/badge/Flutter-3.x-02569B?style=for-the-badge&logo=flutter&logoColor=white" alt="Flutter" />
   <img src="https://img.shields.io/badge/Dart-3.x-0175C2?style=for-the-badge&logo=dart&logoColor=white" alt="Dart" />
   <img src="https://img.shields.io/badge/Android-API%2026%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android" />
@@ -223,8 +223,8 @@ Detailed technical and product documentation is available in the [`docs/`](docs)
 - [x] **v1.0.0 – v1.5.0:** Core playback engine, Drift database, playlist management, basic mood tags, and initial UI.
 - [x] **v1.6.0 – v1.10.0:** Play next/queue management, multi-select batch actions, speed/pitch/loudness boost, synced `.lrc` lyrics viewer, and Vibe Blender.
 - [x] **v1.11.0 – v1.12.0:** Listening Insights analytics dashboard and Android Home Screen Media Widget.
-- [x] **v1.13.0 – v1.14.0:** Rhythm Mode overhaul with difficulty levels, full-screen mode, hold tiles with laser/corona VFX, treble tilt balancing, and bottom transport controls.
-- [ ] **v1.15.0+ (Upcoming):** Cloud playlist sync/export, sleep timer shake-to-extend, and Android Auto support.
+- [x] **v1.13.0 – v1.15.0:** Rhythm Mode overhaul with difficulty levels, full-screen mode, hold tiles with laser/corona VFX, and in-app version/build display with About dialog in Settings.
+- [ ] **v1.16.0+ (Upcoming):** Cloud playlist sync/export, sleep timer shake-to-extend, and Android Auto support.
 
 ---
 

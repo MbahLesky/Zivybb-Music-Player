@@ -9,6 +9,7 @@ import '../../../shared/widgets/mini_player.dart';
 import '../../library/application/library_controller.dart';
 import '../../vibe_tagging/presentation/vibe_category_management_screen.dart';
 import '../../vibe_tagging/presentation/vibe_tag_management_screen.dart';
+import '../application/app_info_provider.dart';
 import '../application/settings_controller.dart';
 import 'backup_restore_screen.dart';
 import 'equalizer_screen.dart';
@@ -31,6 +32,7 @@ class SettingsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final appInfo = ref.watch(appInfoProvider).value ?? const AppInfo();
 
     return Scaffold(
       bottomNavigationBar: const MiniPlayer(),
@@ -136,6 +138,60 @@ class SettingsScreen extends ConsumerWidget {
                     ),
                   ),
                 ),
+                _settingsCategoryCard(
+                  context: context,
+                  icon: Icons.info_outline,
+                  title: 'About',
+                  description:
+                      '${appInfo.displayVersion} • Licenses & app details',
+                  onTap: () => showAboutDialog(
+                    context: context,
+                    applicationName: appInfo.appName,
+                    applicationVersion: appInfo.versionWithBuild,
+                    applicationIcon: ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: Image.asset(
+                        'assets/images/zivybb_icon.png',
+                        width: 48,
+                        height: 48,
+                      ),
+                    ),
+                    applicationLegalese: '© 2026 Zivybb',
+                    children: const [
+                      SizedBox(height: 12),
+                      Text(
+                        'A mood-aware local music player with dynamic visualizers, '
+                        'smart vibe tagging, rhythm gamification, and backup/restore.',
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 24),
+                Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        appInfo.appName,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        appInfo.displayVersion,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant.withValues(
+                            alpha: 0.7,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
               ],
             ),
           ),
@@ -325,10 +381,7 @@ class _PlaybackSection extends ConsumerWidget {
           child: SegmentedButton<RhythmDifficulty>(
             segments: [
               for (final difficulty in RhythmDifficulty.values)
-                ButtonSegment(
-                  value: difficulty,
-                  label: Text(difficulty.label),
-                ),
+                ButtonSegment(value: difficulty, label: Text(difficulty.label)),
             ],
             selected: {settings.rhythmDifficulty},
             onSelectionChanged: (selection) =>

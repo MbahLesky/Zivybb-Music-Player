@@ -214,56 +214,59 @@ void main() {
       }
     });
 
-    test('faint intro noise below minimumEnergy produces no premature onsets', () {
-      // Simulates minor FFT floor flicker during a silent track intro.
-      final frames = [
-        for (var i = 0; i < 40; i++)
-          _bands(level: 0.01, lane: i % 4, laneLevel: i.isEven ? 0.08 : 0.02),
-      ];
-      expect(_run(BeatDetector(), frames), isEmpty);
-    });
-
-    test('low-energy beats produce fewer and shorter tiles than loud beats', () {
-      List<BeatEvent> runWithLevel(double peakLevel) {
-        final quiet = _bands(level: 0.02);
-        final frames = <List<double>>[
-          ...List.generate(16, (_) => quiet),
-          for (var pulse = 0; pulse < 10; pulse++) ...[
-            _bands(level: 0.02, lane: 0, laneLevel: peakLevel),
-            _bands(level: 0.02, lane: 0, laneLevel: peakLevel),
-            ...List.generate(4, (_) => quiet), // 200ms gap between pulses
-          ],
-          ...List.generate(12, (_) => quiet),
+    test(
+      'faint intro noise below minimumEnergy produces no premature onsets',
+      () {
+        // Simulates minor FFT floor flicker during a silent track intro.
+        final frames = [
+          for (var i = 0; i < 40; i++)
+            _bands(level: 0.01, lane: i % 4, laneLevel: i.isEven ? 0.08 : 0.02),
         ];
-        return _run(BeatDetector(), frames);
-      }
+        expect(_run(BeatDetector(), frames), isEmpty);
+      },
+    );
 
-      final softEvents = runWithLevel(0.20);
-      final loudEvents = runWithLevel(0.92);
+    test(
+      'low-energy beats produce fewer and shorter tiles than loud beats',
+      () {
+        List<BeatEvent> runWithLevel(double peakLevel) {
+          final quiet = _bands(level: 0.02);
+          final frames = <List<double>>[
+            ...List.generate(16, (_) => quiet),
+            for (var pulse = 0; pulse < 10; pulse++) ...[
+              _bands(level: 0.02, lane: 0, laneLevel: peakLevel),
+              _bands(level: 0.02, lane: 0, laneLevel: peakLevel),
+              ...List.generate(4, (_) => quiet), // 200ms gap between pulses
+            ],
+            ...List.generate(12, (_) => quiet),
+          ];
+          return _run(BeatDetector(), frames);
+        }
 
-      expect(softEvents, isNotEmpty);
-      expect(softEvents.length, lessThan(loudEvents.length));
-      expect(
-        softEvents.first.sustain,
-        lessThan(loudEvents.first.sustain),
-      );
-      expect(
-        TileGeometry.lengthPx(
-          sustain: softEvents.first.sustain,
-          travelMs: 1300,
-          hitLineY: 600,
-          level: softEvents.first.level,
-        ),
-        lessThan(
+        final softEvents = runWithLevel(0.20);
+        final loudEvents = runWithLevel(0.92);
+
+        expect(softEvents, isNotEmpty);
+        expect(softEvents.length, lessThan(loudEvents.length));
+        expect(softEvents.first.sustain, lessThan(loudEvents.first.sustain));
+        expect(
           TileGeometry.lengthPx(
-            sustain: loudEvents.first.sustain,
+            sustain: softEvents.first.sustain,
             travelMs: 1300,
             hitLineY: 600,
-            level: loudEvents.first.level,
+            level: softEvents.first.level,
           ),
-        ),
-      );
-    });
+          lessThan(
+            TileGeometry.lengthPx(
+              sustain: loudEvents.first.sustain,
+              travelMs: 1300,
+              hitLineY: 600,
+              level: loudEvents.first.level,
+            ),
+          ),
+        );
+      },
+    );
   });
 
   group('BeatDetectorConfig.from', () {

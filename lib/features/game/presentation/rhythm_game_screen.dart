@@ -183,7 +183,8 @@ class _RhythmGameScreenState extends ConsumerState<RhythmGameScreen> {
                                 ),
                               ),
                               Positioned(
-                                top: MediaQuery.paddingOf(context).top +
+                                top:
+                                    MediaQuery.paddingOf(context).top +
                                     kToolbarHeight +
                                     4,
                                 left: 12,
@@ -197,7 +198,8 @@ class _RhythmGameScreenState extends ConsumerState<RhythmGameScreen> {
                         : Column(
                             children: [
                               SizedBox(
-                                height: MediaQuery.paddingOf(context).top +
+                                height:
+                                    MediaQuery.paddingOf(context).top +
                                     kToolbarHeight,
                               ),
                               _ArtworkPanel(song: song),
@@ -1002,23 +1004,13 @@ class _TileFieldState extends ConsumerState<_TileField>
       widget.run.value = widget.run.value.applyHit(judgement, Duration.zero);
       _showJudgement(judgement);
       _hitEffects.add(
-        HitEffect(
-          lane: lane,
-          y: effectY,
-          atMs: now,
-          judgement: judgement,
-        ),
+        HitEffect(lane: lane, y: effectY, atMs: now, judgement: judgement),
       );
     } else {
       widget.run.value = widget.run.value.applyHit(judgement, best.sustain);
       _showJudgement(judgement);
       _hitEffects.add(
-        HitEffect(
-          lane: lane,
-          y: effectY,
-          atMs: now,
-          judgement: judgement,
-        ),
+        HitEffect(lane: lane, y: effectY, atMs: now, judgement: judgement),
       );
       _tiles.remove(best);
     }
@@ -1027,11 +1019,9 @@ class _TileFieldState extends ConsumerState<_TileField>
   void _onPointerMove(int pointerId, Offset localPosition, Size size) {
     final hold = _activeHolds[pointerId];
     if (hold == null || size.width <= 0) return;
-    final currentLane =
-        (localPosition.dx / (size.width / _laneCount)).floor().clamp(
-              0,
-              _laneCount - 1,
-            );
+    final currentLane = (localPosition.dx / (size.width / _laneCount))
+        .floor()
+        .clamp(0, _laneCount - 1);
     if (currentLane != hold.lane) {
       _terminateHold(pointerId, completed: false);
     }
@@ -1057,8 +1047,10 @@ class _TileFieldState extends ConsumerState<_TileField>
     final now = _clock.nowMs;
     final y = _lastHitLineY > 0 ? _lastHitLineY : 0.0;
     if (completed) {
-      widget.run.value =
-          widget.run.value.applyHit(HitJudgement.perfect, Duration.zero);
+      widget.run.value = widget.run.value.applyHit(
+        HitJudgement.perfect,
+        Duration.zero,
+      );
       _showJudgement(HitJudgement.perfect);
       _hitEffects.add(
         HitEffect(
@@ -1371,9 +1363,7 @@ class _BottomTransportControls extends ConsumerWidget {
           IconButton(
             iconSize: 46,
             icon: Icon(
-              isPlaying
-                  ? Icons.pause_circle_filled
-                  : Icons.play_circle_fill,
+              isPlaying ? Icons.pause_circle_filled : Icons.play_circle_fill,
               color: theme.colorScheme.primary,
             ),
             tooltip: isPlaying ? 'Pause' : 'Play',

@@ -533,8 +533,9 @@ void main() {
         expect(find.byIcon(Icons.skip_next), findsOneWidget);
 
         final appBarBottom = tester.getBottomLeft(find.byType(AppBar)).dy;
-        final controlsTop =
-            tester.getTopLeft(find.byIcon(Icons.pause_circle_filled)).dy;
+        final controlsTop = tester
+            .getTopLeft(find.byIcon(Icons.pause_circle_filled))
+            .dy;
         expect(controlsTop, greaterThan(appBarBottom));
 
         await _teardown(tester);

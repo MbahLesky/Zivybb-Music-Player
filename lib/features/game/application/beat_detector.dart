@@ -222,7 +222,9 @@ class BeatDetector {
     _previousPosition = frame.position;
     _updatePeaks(
       bands,
-      previousPosition == null ? Duration.zero : frame.position - previousPosition,
+      previousPosition == null
+          ? Duration.zero
+          : frame.position - previousPosition,
     );
     if (previous == null) return const [];
 
@@ -362,13 +364,13 @@ class BeatDetector {
     // by the raw margin: the raw margin is always biggest in the bass, which
     // is what used to send most tiles down the left-hand lane.
     candidates.sort((a, b) => b.ratio.compareTo(a.ratio));
-    final bestLevel = (candidates.first.level /
-            _config.gateWeight(candidates.first.lane))
-        .clamp(0.0, 1.0);
+    final bestLevel =
+        (candidates.first.level / _config.gateWeight(candidates.first.lane))
+            .clamp(0.0, 1.0);
     final globalQuietScale = 1.0 + (0.50 - bestLevel).clamp(0.0, 0.38) * 1.5;
     final effectiveGlobalRefractory = Duration(
-      microseconds:
-          (_config.globalRefractory.inMicroseconds * globalQuietScale).round(),
+      microseconds: (_config.globalRefractory.inMicroseconds * globalQuietScale)
+          .round(),
     );
 
     // One kick drum smears energy across every band. Without a global gate it

@@ -26,12 +26,43 @@ void main() {
       expect(find.text('Playback'), findsOneWidget);
       expect(find.text('Visualizer'), findsOneWidget);
       expect(find.text('Library'), findsOneWidget);
+
+      await tester.scrollUntilVisible(find.text('Display'), 100);
       expect(find.text('Display'), findsOneWidget);
+
+      await tester.scrollUntilVisible(find.text('About'), 100);
+      expect(find.text('About'), findsOneWidget);
+      expect(find.textContaining('Version 1.15.0 (Build 31)'), findsWidgets);
 
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(milliseconds: 1));
     },
   );
+
+  testWidgets('tapping About opens AboutDialog with version and build number', (
+    WidgetTester tester,
+  ) async {
+    final database = AppDatabase.connect(NativeDatabase.memory());
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [appDatabaseProvider.overrideWithValue(database)],
+        child: const MaterialApp(home: SettingsScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(find.text('About'), 100);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('About'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AboutDialog), findsOneWidget);
+    expect(find.text('v1.15.0+31'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 1));
+  });
 
   testWidgets('a switch inside a settings section updates as it is toggled', (
     WidgetTester tester,

@@ -4,7 +4,7 @@ This document tracks all active, upcoming, and completed tasks for Zivybb. Every
 
 ---
 
-## Active Milestone: v1.6.x – v1.14.x Feature Additions & Refinements
+## Active Milestone: v1.6.x – v1.15.x Feature Additions & Refinements
 
 ### Tasks Overview
 
@@ -19,6 +19,7 @@ This document tracks all active, upcoming, and completed tasks for Zivybb. Every
 | 7 | Android Home Screen Media Widget (`TODO 2`) | [Completed] | Feature (Minor) | `1.12.0+28` | Added `ZivybbHomeWidgetProvider`, `HomeWidgetService`, XML layout/provider resources, and `ZivybbAudioHandler` sync (`DONE 2` in `lib/main.dart`). |
 | 8 | Rhythm Mode Overhaul: Difficulty Levels, AppBar Points, Bottom Seek Bar & Beat-Energy Sync | [Completed] | Feature & Fix (Minor) | `1.13.0+29` | Added `RhythmDifficulty` (`Easy`, `Medium`, `Hard`, SQLite schema v19), moved points/combo into `RhythmGameScreen` AppBar, added bottom seek bar, gated silent intro FFT noise in `AudioVisualizerBridge.kt` & `BeatDetector`, and scaled tile count/height to track beat energy. |
 | 9 | Rhythm Mode: Full-Screen Mode, Hold Tiles, Treble Tilt Balance & Bottom Controls | [Completed] | Feature & Fix (Minor) | `1.14.0+30` | Added `rhythmFullScreen` setting (schema v20), tap-and-hold tiles with multi-touch tracking and electric corona/sparks, balanced visualizer treble tilt (`TREBLE_TILT = 2.5`), bottom transport controls, transparent AppBar with top-edge falling tiles, smooth local drag on main player seek bar, and outro silence cutoff. |
+| 10 | Settings Screen: Version & Build Number Display + About Dialog | [Completed] | Feature (Minor) | `1.15.0+31` | Added `package_info_plus` integration via `appInfoProvider`, dynamic version and build number display on `SettingsScreen` ("About" category card and footer), and native `AboutDialog` with app logo and licenses. |
 
 ---
 
