@@ -22,7 +22,14 @@ class RhythmTilePainter extends CustomPainter {
   });
 
   final List<GameTile> tiles;
-  final double nowMs;
+
+  /// Reads the game clock at the moment of painting.
+  ///
+  /// A getter, not a value: frames come from the `repaint` listenable, which
+  /// calls [paint] again on this same painter without rebuilding it. A number
+  /// taken at build time stayed at zero for the whole run, so tiles were
+  /// spawned, judged and missed without ever being drawn on the board.
+  final ValueGetter<double> nowMs;
   final int laneCount;
   final Color color;
 
@@ -45,12 +52,13 @@ class RhythmTilePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (size.width <= 0 || size.height <= 0 || laneCount <= 0) return;
 
+    final now = nowMs();
     final laneWidth = size.width / laneCount;
     final hitLineY = size.height * hitLineFraction;
 
     _paintLanes(canvas, size, laneWidth);
-    _paintFlashes(canvas, size, laneWidth);
-    _paintTiles(canvas, size, laneWidth, hitLineY);
+    _paintFlashes(canvas, size, laneWidth, now);
+    _paintTiles(canvas, size, laneWidth, hitLineY, now);
     _paintHitLine(canvas, size, hitLineY);
   }
 
@@ -64,10 +72,10 @@ class RhythmTilePainter extends CustomPainter {
     }
   }
 
-  void _paintFlashes(Canvas canvas, Size size, double laneWidth) {
+  void _paintFlashes(Canvas canvas, Size size, double laneWidth, double now) {
     const flashMs = 220.0;
     flashes.forEach((lane, at) {
-      final age = nowMs - at;
+      final age = now - at;
       if (age < 0 || age > flashMs) return;
       final strength = 1 - age / flashMs;
       canvas.drawRect(
@@ -82,6 +90,7 @@ class RhythmTilePainter extends CustomPainter {
     Size size,
     double laneWidth,
     double hitLineY,
+    double now,
   ) {
     final inset = laneWidth * 0.12;
 
@@ -89,7 +98,7 @@ class RhythmTilePainter extends CustomPainter {
       if (tile.lane < 0 || tile.lane >= laneCount) continue;
 
       final head = TileGeometry.headY(
-        nowMs: nowMs,
+        nowMs: now,
         hitMs: tile.hitMs,
         travelMs: tile.travelMs,
         hitLineY: hitLineY,

@@ -26,6 +26,8 @@ range of work rather than a single release.
   tracks both called `01.mp3` are no longer mistaken for each other.
 
 ### Fixed
+- **Rhythm mode shows its tiles.** The board was drawn at the time the screen
+  opened and never moved on, so tiles came and went without being seen.
 - An open playlist now follows songs being added, removed or reordered.
 - A moved file no longer shows up twice. The copies are merged, keeping likes,
   vibes, playlists, play counts and rhythm scores.
