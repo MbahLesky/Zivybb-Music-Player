@@ -9,6 +9,7 @@ import 'package:zivybb/data/models/app_settings.dart';
 import 'package:zivybb/data/models/vibe_tag.dart';
 import 'package:zivybb/data/repositories/backup_repository.dart';
 import 'package:zivybb/data/repositories/equalizer_preset_repository.dart';
+import 'package:zivybb/data/repositories/game_score_repository.dart';
 import 'package:zivybb/data/repositories/playlist_repository.dart';
 import 'package:zivybb/data/repositories/settings_repository.dart';
 import 'package:zivybb/data/repositories/song_repository.dart';
@@ -62,6 +63,7 @@ void main() {
       settingsRepository: settings,
       vibeTagRepository: vibes,
       equalizerPresetRepository: equalizer,
+      gameScoreRepository: GameScoreRepository(database: database),
     );
     // The app seeds these on launch; the settings row's selected-preset
     // column is a foreign key onto them, so nothing here can name one until
@@ -156,7 +158,7 @@ void main() {
       expect(file.existsSync(), isTrue);
       final data =
           jsonDecode(await file.readAsString()) as Map<String, dynamic>;
-      expect(data['version'], 5);
+      expect(data['version'], 6);
 
       final listed = await backups.watchBackups().first;
       expect(listed.map((backup) => backup.id), [entry.id]);
@@ -532,6 +534,96 @@ void main() {
 
     test('is a no-op for a backup that is already gone', () async {
       await backups.deleteBackup('never-existed');
+      expect(await backups.watchBackups().first, isEmpty);
+    });
+  });
+
+  group('restoring over what is already there', () {
+    test('tops up an existing playlist instead of adding a second', () async {
+      await seedLibraryState();
+      final entry = await backups.createBackup();
+      final before = await playlists.allManualPlaylistsWithSongs();
+      await playlists.removeSong(before.single.playlist.id, 'c');
+      await playlists.addSong(before.single.playlist.id, 'b');
+
+      await backups.restoreBackup(entry.id);
+      await backups.restoreBackup(entry.id);
+
+      expect(await playlists.allManualPlaylistsWithSongs(), hasLength(1));
+      expect(await playlistSongIds('Road trip'), ['a', 'b', 'c']);
+    });
+
+    test('keeps two playlists that share a name apart', () async {
+      await insertSong('a');
+      await insertSong('b');
+      for (final id in ['a', 'b']) {
+        final playlist = await playlists.createPlaylist('Mix');
+        await playlists.addSong(playlist.id, id);
+      }
+      final entry = await backups.createBackup();
+      await database.delete(database.playlists).go();
+
+      await backups.restoreBackup(entry.id);
+      await backups.restoreBackup(entry.id);
+
+      final all = await playlists.allManualPlaylistsWithSongs();
+      expect(
+        all.map((entry) => entry.songs.single.id),
+        unorderedEquals(['a', 'b']),
+      );
+    });
+
+    test('brings rhythm scores back without lowering a better one', () async {
+      final scores = GameScoreRepository(database: database);
+      await insertSong('a');
+      await insertSong('b');
+      await scores.recordRun('a', score: 900, maxCombo: 12);
+      await scores.recordRun('b', score: 100, maxCombo: 3);
+      final entry = await backups.createBackup();
+      await scores.clear('a');
+      await scores.recordRun('b', score: 500, maxCombo: 2);
+
+      await backups.restoreBackup(entry.id);
+
+      expect((await scores.scoreFor('a')).highScore, 900);
+      expect((await scores.scoreFor('a')).maxCombo, 12);
+      final b = await scores.scoreFor('b');
+      expect((b.highScore, b.maxCombo, b.playCount), (500, 3, 2));
+    });
+  });
+
+  group('importBackup', () {
+    test('restores an exported file on a fresh install', () async {
+      await seedLibraryState();
+      final exported = await backups.createBackup();
+      final contents = await File(exported.filePath).readAsString();
+      await wipeUserState();
+      await backups.deleteBackup(exported.id);
+
+      final imported = await backups.importBackup(contents);
+      await backups.restoreBackup(imported.id);
+
+      expect(imported.createdAt, exported.createdAt);
+      expect(await playlistSongIds('Road trip'), ['a', 'c']);
+    });
+
+    test('does not overwrite the backup it was exported from', () async {
+      final original = await backups.createBackup();
+      final imported = await backups.importBackup(
+        await File(original.filePath).readAsString(),
+      );
+      await backups.deleteBackup(imported.id);
+      expect(File(original.filePath).existsSync(), isTrue);
+    });
+
+    test('refuses a file that is not a backup', () async {
+      for (final contents in ['not json', '[]', '{"version": 1}', '{}']) {
+        await expectLater(
+          backups.importBackup(contents),
+          throwsFormatException,
+          reason: contents,
+        );
+      }
       expect(await backups.watchBackups().first, isEmpty);
     });
   });

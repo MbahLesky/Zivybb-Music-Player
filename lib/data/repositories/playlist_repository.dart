@@ -26,14 +26,38 @@ class PlaylistRepository {
   }
 
   /// Emits `null` if the playlist has been deleted.
+  ///
+  /// One joined query rather than a watch on `playlists` with the songs
+  /// fetched on the side: drift re-runs a query when a table *in it* changes,
+  /// so a watch that never mentioned `playlist_songs` left an open playlist
+  /// showing its old contents after a song was added, removed or moved.
   Stream<PlaylistWithSongs?> watchPlaylistWithSongs(String playlistId) {
-    final query = _database.select(_database.playlists)
-      ..where((t) => t.id.equals(playlistId));
+    final query =
+        _database.select(_database.playlists).join([
+            leftOuterJoin(
+              _database.playlistSongs,
+              _database.playlistSongs.playlistId.equalsExp(
+                _database.playlists.id,
+              ),
+            ),
+            leftOuterJoin(
+              _database.songs,
+              _database.songs.id.equalsExp(_database.playlistSongs.songId),
+            ),
+          ])
+          ..where(_database.playlists.id.equals(playlistId))
+          ..orderBy([OrderingTerm.asc(_database.playlistSongs.position)]);
 
-    return query.watchSingleOrNull().asyncMap((row) async {
-      if (row == null) return null;
-      final songs = await _songsForPlaylist(playlistId);
-      return PlaylistWithSongs(playlist: Playlist.fromRow(row), songs: songs);
+    return query.watch().map((rows) {
+      if (rows.isEmpty) return null;
+      return PlaylistWithSongs(
+        playlist: Playlist.fromRow(rows.first.readTable(_database.playlists)),
+        songs: [
+          for (final row in rows)
+            if (row.readTableOrNull(_database.songs) case final song?)
+              Song.fromRow(song),
+        ],
+      );
     });
   }
 

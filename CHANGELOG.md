@@ -10,6 +10,33 @@ The 1.0.0 and 1.1.0 sections below are reconstructed from git history — the ve
 number was not maintained per-change before this policy existed, so they summarise a
 range of work rather than a single release.
 
+## 1.5.0 — 2026-12-26
+
+### Added
+- **Import a backup file** (Settings ▸ Backup & Restore). Exporting was meant to
+  carry a library past a reinstall, but nothing could read the file back in.
+- Backups include rhythm-mode bests (format version 6). Older backups restore as
+  before, and a restore never lowers a better score.
+
+### Changed
+- **Rewinding or repeating a song in rhythm mode starts a new run.** The score
+  used to carry on, so replaying one good stretch could build a high score that
+  no single playthrough could reach.
+- A missing file is only re-linked to one of the same length, so two different
+  tracks both called `01.mp3` are no longer mistaken for each other.
+
+### Fixed
+- **Rhythm mode shows its tiles.** The board was drawn at the time the screen
+  opened and never moved on, so tiles came and went without being seen.
+- An open playlist now follows songs being added, removed or reordered.
+- A moved file no longer shows up twice. The copies are merged, keeping likes,
+  vibes, playlists, play counts and rhythm scores.
+- Restoring a backup tops up the playlists already there instead of adding a
+  second copy of each.
+- Tracks over an hour show the hours, rather than 1:05:00 reading as 05:00.
+- Now Playing and the tag editor show tag edits made since the queue was loaded.
+- A backup that can't be read says so instead of failing silently.
+
 ## 1.3.0 — 2026-08-29
 
 ### Added

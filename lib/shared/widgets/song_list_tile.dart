@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/utils/track_time.dart';
 import '../../data/models/song.dart';
 import '../../data/repositories/song_repository.dart';
 import '../../features/library/presentation/song_delete_actions.dart';
@@ -183,7 +184,7 @@ class SongListTile extends ConsumerWidget {
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  _formatDuration(song.duration),
+                  formatTrackTime(song.duration),
                   style: theme.textTheme.labelSmall?.copyWith(
                     color: scheme.onSurfaceVariant,
                     // Tabular figures so the column of times lines up
@@ -221,12 +222,6 @@ class SongListTile extends ConsumerWidget {
         if (!unknown.contains(part.trim().toLowerCase())) part,
     ];
     return parts.isEmpty ? 'Unknown artist' : parts.join(' · ');
-  }
-
-  static String _formatDuration(Duration duration) {
-    final minutes = duration.inMinutes;
-    final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
-    return '$minutes:$seconds';
   }
 }
 

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -106,9 +107,119 @@ class SongRepository {
         ),
       );
     });
+    await _mergeRenumbered(songs);
     if (!includeVideos) await _removeVideos();
     await _pruneFiltered(filter);
     return songs;
+  }
+
+  /// Folds together rows the device has given a new id.
+  ///
+  /// Moving a file, or the media store rebuilding its index, can hand the
+  /// same track a different id. The upsert above then adds it as a new song
+  /// beside the cached one, leaving a duplicate with the likes, vibes and
+  /// playlists stuck on the copy the device no longer knows about.
+  Future<void> _mergeRenumbered(List<Song> scanned) async {
+    final scannedIds = {for (final song in scanned) song.id};
+    final scannedByPath = {for (final song in scanned) song.filePath: song};
+    for (final row in await _database.select(_database.songs).get()) {
+      if (scannedIds.contains(row.id)) continue;
+      final current = scannedByPath[row.filePath];
+      if (current == null) continue;
+      // The same path with a different length is a different recording saved
+      // over the old one, which has no claim on the old one's history.
+      if (!isSameLength(
+        Duration(milliseconds: row.durationMs),
+        current.duration,
+      )) {
+        continue;
+      }
+      await _mergeInto(from: row.id, into: current.id);
+    }
+  }
+
+  /// Whether two durations are close enough to be the same recording. Not
+  /// exact, because a rescan can round a track's length differently.
+  static bool isSameLength(Duration a, Duration b) =>
+      (a - b).abs() <= const Duration(seconds: 2);
+
+  /// Moves everything the user attached to [from] onto [into], then drops
+  /// [from]. Where both rows carry something, nothing is lost: either like
+  /// counts, plays add up, and the better rhythm score stands.
+  Future<void> _mergeInto({required String from, required String into}) {
+    return _database.transaction(() async {
+      Future<SongRow?> row(String id) => (_database.select(
+        _database.songs,
+      )..where((t) => t.id.equals(id))).getSingleOrNull();
+      final old = await row(from);
+      final kept = await row(into);
+      if (old == null || kept == null) return;
+
+      DateTime? pick(DateTime? a, DateTime? b, {required bool later}) {
+        if (a == null || b == null) return a ?? b;
+        return a.isAfter(b) == later ? a : b;
+      }
+
+      await (_database.update(
+        _database.songs,
+      )..where((t) => t.id.equals(into))).write(
+        SongsCompanion(
+          // The old row's text wins: it may hold Tag Editor changes, while
+          // the new row only has what the file itself says.
+          title: Value(old.title),
+          artist: Value(old.artist),
+          album: Value(old.album),
+          isLiked: Value(old.isLiked || kept.isLiked),
+          playCount: Value(old.playCount + kept.playCount),
+          lastPlayedAt: Value(
+            pick(old.lastPlayedAt, kept.lastPlayedAt, later: true),
+          ),
+          dateAdded: Value(pick(old.dateAdded, kept.dateAdded, later: false)),
+          isMissing: const Value(false),
+        ),
+      );
+
+      // `OR IGNORE` skips a playlist or vibe the kept row is already in; the
+      // delete at the end clears whatever that leaves behind.
+      for (final table in <TableInfo>[
+        _database.playlistSongs,
+        _database.songVibes,
+      ]) {
+        await _database.customUpdate(
+          'UPDATE OR IGNORE ${table.actualTableName} '
+          'SET song_id = ? WHERE song_id = ?',
+          variables: [Variable(into), Variable(from)],
+          updates: {table},
+        );
+      }
+
+      Future<GameScoreRow?> score(String id) => (_database.select(
+        _database.gameScores,
+      )..where((t) => t.songId.equals(id))).getSingleOrNull();
+      final oldScore = await score(from);
+      if (oldScore != null) {
+        final keptScore = await score(into);
+        await _database
+            .into(_database.gameScores)
+            .insertOnConflictUpdate(
+              GameScoresCompanion.insert(
+                songId: into,
+                highScore: Value(
+                  math.max(oldScore.highScore, keptScore?.highScore ?? 0),
+                ),
+                maxCombo: Value(
+                  math.max(oldScore.maxCombo, keptScore?.maxCombo ?? 0),
+                ),
+                playCount: Value(
+                  oldScore.playCount + (keptScore?.playCount ?? 0),
+                ),
+                updatedAt: oldScore.updatedAt,
+              ),
+            );
+      }
+
+      await _removeSongs([from]);
+    });
   }
 
   /// Every folder the device holds audio in, with how many tracks are in
@@ -209,8 +320,24 @@ class SongRepository {
 
   /// Points a song at a newly found file location and clears [isMissing]
   /// (SRS F-5.4).
-  Future<void> relink(String songId, String newFilePath) {
-    return (_database.update(
+  ///
+  /// A scan has usually found the moved file already and cached it as a song
+  /// of its own. The two are then merged, rather than leaving one track
+  /// listed twice. When it hasn't, the next [refreshFromDevice] does it.
+  Future<void> relink(String songId, String newFilePath) async {
+    final alreadyCached =
+        await (_database.select(_database.songs)
+              ..where(
+                (t) =>
+                    t.filePath.equals(newFilePath) & t.id.equals(songId).not(),
+              )
+              ..limit(1))
+            .getSingleOrNull();
+    if (alreadyCached != null) {
+      await _mergeInto(from: songId, into: alreadyCached.id);
+      return;
+    }
+    await (_database.update(
       _database.songs,
     )..where((t) => t.id.equals(songId))).write(
       SongsCompanion(

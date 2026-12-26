@@ -15,10 +15,17 @@ class MissingFileService {
 
   /// Searches [deviceSongs] (a fresh device scan) for a candidate
   /// replacement for [song], matching by filename or by title+artist.
+  ///
+  /// Either way the lengths have to agree. Re-linking merges the two songs,
+  /// and names like `01.mp3` or a live version under the same title would
+  /// otherwise fold together tracks that have nothing to do with each other.
   /// Returns the candidate's file path, or `null` if nothing matches.
   String? scanForMatch(Song song, List<Song> deviceSongs) {
     for (final candidate in deviceSongs) {
       if (candidate.filePath == song.filePath) continue;
+      if (!SongRepository.isSameLength(candidate.duration, song.duration)) {
+        continue;
+      }
       final sameFilename =
           p.basename(candidate.filePath) == p.basename(song.filePath);
       final sameMetadata =

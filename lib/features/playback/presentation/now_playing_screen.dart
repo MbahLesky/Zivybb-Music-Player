@@ -10,6 +10,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:ringtone_set_plus/ringtone_set_plus.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../../core/utils/track_time.dart';
 import '../../../core/services/audio_player_service.dart';
 import '../../../core/theme/app_gradients.dart';
 import '../../../data/models/app_settings.dart';
@@ -65,15 +66,17 @@ class NowPlayingScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final playback = ref.watch(playbackControllerProvider);
-    final song = playback.currentSong;
+    final queuedSong = playback.currentSong;
     final settings =
         ref.watch(settingsStreamProvider).value ?? const AppSettings();
-    // Watched separately so the like state reflects live edits, since
-    // `song` is a snapshot taken when the queue was loaded.
-    final liveSong = song == null
+    // The library's copy rather than the queue's, which is a snapshot from
+    // when the queue was loaded: likes and Tag Editor changes made since
+    // would otherwise not show here, and reopening the editor would offer
+    // the old text back.
+    final song = queuedSong == null
         ? null
-        : ref.watch(songStreamProvider(song.id)).value ?? song;
-    final isLiked = liveSong?.isLiked ?? song?.isLiked ?? false;
+        : ref.watch(songStreamProvider(queuedSong.id)).value ?? queuedSong;
+    final isLiked = song?.isLiked ?? false;
     final seekSeconds = settings.seekStep.inSeconds;
     final compact = settings.compactNowPlaying;
 
@@ -223,13 +226,19 @@ class NowPlayingScreen extends ConsumerWidget {
                                       MainAxisAlignment.spaceBetween,
                                   children: [
                                     Text(
-                                      _format(playback.position),
+                                      formatTrackTime(
+                                        playback.position,
+                                        padMinutes: true,
+                                      ),
                                       style: Theme.of(
                                         context,
                                       ).textTheme.bodySmall,
                                     ),
                                     Text(
-                                      _format(playback.duration),
+                                      formatTrackTime(
+                                        playback.duration,
+                                        padMinutes: true,
+                                      ),
                                       style: Theme.of(
                                         context,
                                       ).textTheme.bodySmall,
@@ -417,12 +426,6 @@ class NowPlayingScreen extends ConsumerWidget {
               ),
       ),
     );
-  }
-
-  String _format(Duration duration) {
-    final minutes = duration.inMinutes.remainder(60).toString().padLeft(2, '0');
-    final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
-    return '$minutes:$seconds';
   }
 
   void _showSpeedPicker(BuildContext context, WidgetRef ref, double current) {

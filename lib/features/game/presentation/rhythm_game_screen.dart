@@ -321,10 +321,22 @@ class _TileFieldState extends ConsumerState<_TileField>
 
     ref.listenManual<Duration>(
       playbackControllerProvider.select((state) => state.position),
-      (_, position) => _clock.sync(
-        position,
-        speed: ref.read(playbackControllerProvider).speed,
-      ),
+      (previous, position) {
+        final playback = ref.read(playbackControllerProvider);
+        final song = playback.currentSong;
+        // Going back over a stretch already played ends the run and starts
+        // another. Scoring straight on let one good chorus, rewound or left
+        // on repeat, build a high score no single playthrough could reach. A
+        // jump that comes with a new track is that listener's business.
+        if (song != null &&
+            song.id == _runSongId &&
+            previous != null &&
+            previous - position > _seekTolerance) {
+          _commitRun();
+          _startRun(song);
+        }
+        _clock.sync(position, speed: playback.speed);
+      },
     );
 
     ref.listenManual<bool>(
@@ -592,7 +604,7 @@ class _TileFieldState extends ConsumerState<_TileField>
                   size: Size.infinite,
                   painter: RhythmTilePainter(
                     tiles: _tiles,
-                    nowMs: _clock.nowMs,
+                    nowMs: () => _clock.nowMs,
                     laneCount: _laneCount,
                     color: color,
                     hitLineFraction: _hitLineFraction,
