@@ -13,6 +13,7 @@ import '../models/equalizer_preset.dart';
 import '../models/library_source_filter.dart';
 import '../models/vibe_tag.dart';
 import 'equalizer_preset_repository.dart';
+import 'game_score_repository.dart';
 import 'playlist_repository.dart';
 import 'settings_repository.dart';
 import 'song_repository.dart';
@@ -50,6 +51,7 @@ class BackupEntry {
 /// rather than failing the whole restore, consistent with this app's
 /// missing-file philosophy (SRS F-5.3).
 ///
+/// Format version 6 adds rhythm-mode bests and the time the backup was made.
 /// Format version 5 adds the library-source filter (which folders and what
 /// minimum track length count as music). Format version 4 carries every
 /// stored setting rather than the six theme and crossfade ones earlier
@@ -70,6 +72,7 @@ class BackupRepository {
     required this._settingsRepository,
     required this._vibeTagRepository,
     required this._equalizerPresetRepository,
+    required this._gameScoreRepository,
   });
 
   final AppDatabase _database;
@@ -78,6 +81,7 @@ class BackupRepository {
   final SettingsRepository _settingsRepository;
   final VibeTagRepository _vibeTagRepository;
   final EqualizerPresetRepository _equalizerPresetRepository;
+  final GameScoreRepository _gameScoreRepository;
   static const _uuid = Uuid();
 
   Stream<List<BackupEntry>> watchBackups() {
@@ -101,8 +105,16 @@ class BackupRepository {
       await _equalizerPresetRepository.allPresets(),
     );
 
+    final gameScores = await _gameScoreRepository.allScores();
+    final pathBySongId = {
+      for (final song in await _songRepository.allSongs())
+        song.id: song.filePath,
+    };
+    final createdAt = DateTime.now();
+
     final data = {
-      'version': 5,
+      'version': 6,
+      'createdAt': createdAt.toIso8601String(),
       // Every column of the settings row. `AppSettings.themeStyleName` is
       // deliberately absent: it has no column behind it, so there is nothing
       // stored for a backup to carry.
@@ -174,15 +186,63 @@ class BackupRepository {
             'songFilePaths': [for (final song in entry.songs) song.filePath],
           },
       ],
+      'gameScores': [
+        for (final score in gameScores)
+          {
+            'filePath': ?pathBySongId[score.songId],
+            'highScore': score.highScore,
+            'maxCombo': score.maxCombo,
+            'playCount': score.playCount,
+          },
+      ],
     };
 
+    return _store(
+      const JsonEncoder.withIndent('  ').convert(data),
+      createdAt: createdAt,
+    );
+  }
+
+  /// Adds a backup file from outside the app to the list, so it can be
+  /// restored like one made here.
+  ///
+  /// Exporting is what gets a backup past an uninstall; without a way back in
+  /// the exported file was no use to a fresh install. Throws a
+  /// [FormatException] if [contents] isn't a Zivybb backup, so that picking
+  /// the wrong file fails here rather than halfway through a restore.
+  Future<BackupEntry> importBackup(String contents) async {
+    final data = jsonDecode(contents);
+    if (data is! Map<String, dynamic> ||
+        data['version'] is! int ||
+        !(data['settings'] is Map ||
+            data['songs'] is List ||
+            data['playlists'] is List)) {
+      throw const FormatException('Not a Zivybb backup');
+    }
+    final createdAt = data['createdAt'];
+    return _store(
+      contents,
+      // Backups before version 6 don't say when they were made.
+      createdAt:
+          (createdAt is String ? DateTime.tryParse(createdAt) : null) ??
+          DateTime.now(),
+    );
+  }
+
+  /// Writes a backup file into app storage and records it.
+  Future<BackupEntry> _store(
+    String contents, {
+    required DateTime createdAt,
+  }) async {
     final backupsDir = await _backupsDirectory();
     final id = _uuid.v4();
-    final createdAt = DateTime.now();
+    // The id keeps an import from overwriting the backup it was exported
+    // from, which has the same time on it.
     final fileName =
-        'zivybb_backup_${createdAt.toIso8601String().replaceAll(':', '-')}.json';
+        'zivybb_backup_${createdAt.toIso8601String().replaceAll(':', '-')}'
+        '_${id.substring(0, 8)}.json';
     final file = File(p.join(backupsDir.path, fileName));
-    await file.writeAsString(const JsonEncoder.withIndent('  ').convert(data));
+    await file.writeAsString(contents);
 
     await _database
         .into(_database.backups)
@@ -315,11 +375,21 @@ class BackupRepository {
       ]);
     }
 
+    // A playlist that is still here is topped up, not created a second time.
+    // Each one is matched only once, so two playlists that share a name in
+    // the backup stay two playlists.
+    final unmatched = [
+      for (final entry
+          in await _playlistRepository.allManualPlaylistsWithSongs())
+        entry.playlist,
+    ];
     for (final entry in (data['playlists'] as List?) ?? const []) {
       final map = entry as Map<String, dynamic>;
-      final playlist = await _playlistRepository.createPlaylist(
-        map['name'] as String? ?? 'Restored playlist',
-      );
+      final name = map['name'] as String? ?? 'Restored playlist';
+      final existing = unmatched.indexWhere((p) => p.name == name);
+      final playlist = existing >= 0
+          ? unmatched.removeAt(existing)
+          : await _playlistRepository.createPlaylist(name);
       final filePaths =
           (map['songFilePaths'] as List?)?.cast<String>() ?? const [];
       for (final filePath in filePaths) {
@@ -328,6 +398,18 @@ class BackupRepository {
           await _playlistRepository.addSong(playlist.id, match.id);
         }
       }
+    }
+
+    for (final entry in (data['gameScores'] as List?) ?? const []) {
+      final map = entry as Map<String, dynamic>;
+      final match = byFilePath[map['filePath'] as String?];
+      if (match == null) continue;
+      await _gameScoreRepository.mergeBest(
+        match.id,
+        highScore: map['highScore'] as int? ?? 0,
+        maxCombo: map['maxCombo'] as int? ?? 0,
+        playCount: map['playCount'] as int? ?? 0,
+      );
     }
   }
 
@@ -522,6 +604,7 @@ final backupRepositoryProvider = Provider<BackupRepository>((ref) {
     settingsRepository: ref.watch(settingsRepositoryProvider),
     vibeTagRepository: ref.watch(vibeTagRepositoryProvider),
     equalizerPresetRepository: ref.watch(equalizerPresetRepositoryProvider),
+    gameScoreRepository: ref.watch(gameScoreRepositoryProvider),
   );
 });
 

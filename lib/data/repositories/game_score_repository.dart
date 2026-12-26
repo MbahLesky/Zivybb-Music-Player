@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -93,6 +95,35 @@ class GameScoreRepository {
         );
 
     return isNewBest;
+  }
+
+  /// Every stored best, for `BackupRepository`.
+  Future<List<GameScoreEntry>> allScores() async {
+    final rows = await _database.select(_database.gameScores).get();
+    return rows.map(GameScoreEntry.fromRow).toList(growable: false);
+  }
+
+  /// Brings in a best recorded elsewhere, keeping whichever of each number is
+  /// higher — including the play count, which must not climb every time the
+  /// same backup is restored.
+  Future<void> mergeBest(
+    String songId, {
+    required int highScore,
+    required int maxCombo,
+    required int playCount,
+  }) async {
+    final existing = await scoreFor(songId);
+    await _database
+        .into(_database.gameScores)
+        .insertOnConflictUpdate(
+          GameScoresCompanion.insert(
+            songId: songId,
+            highScore: Value(math.max(highScore, existing.highScore)),
+            maxCombo: Value(math.max(maxCombo, existing.maxCombo)),
+            playCount: Value(math.max(playCount, existing.playCount)),
+            updatedAt: DateTime.now(),
+          ),
+        );
   }
 
   /// Drops a song's stored best. Used when the song leaves the library.

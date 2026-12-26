@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
@@ -54,7 +55,7 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
         ],
       ),
     );
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted) return;
 
     setState(() => _busy = true);
     try {
@@ -65,9 +66,43 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
           context,
         ).showSnackBar(const SnackBar(content: Text('Backup restored.')));
       }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              "Something in that backup couldn't be read, so it may only be "
+              'partly restored.',
+            ),
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Brings in a backup file exported earlier, then offers to restore it.
+  Future<void> _import() async {
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _busy = true);
+    BackupEntry? imported;
+    try {
+      // No type filter: file managers label a shared .json as anything from
+      // text to a bare binary, and a filter would grey out a good backup.
+      final file = await openFile();
+      if (file == null) return;
+      imported = await ref
+          .read(backupRepositoryProvider)
+          .importBackup(await file.readAsString());
+    } catch (_) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text("That file isn't a Zivybb backup.")),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+    if (imported != null && mounted) await _restore(imported.id);
   }
 
   @override
@@ -86,6 +121,11 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
               icon: Icons.backup,
               child: const Text('Back Up Now'),
             ),
+          ),
+          TextButton.icon(
+            onPressed: _busy ? null : _import,
+            icon: const Icon(Icons.file_open_outlined),
+            label: const Text('Import a backup file'),
           ),
           if (_busy) const LinearProgressIndicator(),
           Expanded(
