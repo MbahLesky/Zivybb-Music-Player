@@ -145,6 +145,15 @@ class AudioPlayerService {
   /// from an old ramp can never clobber newer playback state.
   int _rampGeneration = 0;
 
+  /// Whether playback should be running once the track change in progress has
+  /// loaded, or null when none is. The outgoing player is paused for the
+  /// change, so asking it whether music is playing gives the wrong answer to a
+  /// second skip that arrives before the first has finished.
+  bool? _swapPlayIntent;
+
+  bool get _crossfadeShouldPlay =>
+      _swapPlayIntent ?? _activeFadePlayer?.playing ?? false;
+
   /// Serializes live switches between the gapless and crossfade engines so rapid
   /// settings updates cannot interleave.
   Future<void> _engineSwitchChain = Future<void>.value();
@@ -403,6 +412,7 @@ class AudioPlayerService {
   /// [initialIndex]. Playback itself is started separately via [play].
   Future<void> loadQueue(List<Song> queue, {int initialIndex = 0}) async {
     _rampGeneration++;
+    _swapPlayIntent = null;
     _queue = List<Song>.of(queue);
     _consecutiveErrorSkips = 0;
     _errorSkipsResetForCurrentTrack = false;
@@ -436,6 +446,10 @@ class AudioPlayerService {
 
   Future<void> play() async {
     if (_crossfadeEnabled) {
+      if (_swapPlayIntent != null) {
+        _swapPlayIntent = true;
+        return;
+      }
       await _activeFadePlayer?.play();
       if (_fadeRampInProgress) await _standbyFadePlayer?.play();
     } else {
@@ -445,6 +459,7 @@ class AudioPlayerService {
 
   Future<void> pause() async {
     if (_crossfadeEnabled) {
+      if (_swapPlayIntent != null) _swapPlayIntent = false;
       await _activeFadePlayer?.pause();
       if (_fadeRampInProgress) await _standbyFadePlayer?.pause();
     } else {
@@ -581,7 +596,7 @@ class AudioPlayerService {
     }
 
     if (removingCurrent) {
-      final wasPlaying = _activeFadePlayer?.playing ?? false;
+      final wasPlaying = _crossfadeShouldPlay;
       final newIndex = index.clamp(0, _queue.length - 1);
       await _startCrossfadeEngineAt(newIndex, position: Duration.zero);
       _currentIndex = newIndex;
@@ -860,7 +875,7 @@ class AudioPlayerService {
     }
     final active = _activeFadePlayer;
     final position = active?.position ?? Duration.zero;
-    final wasPlaying = active?.playing ?? false;
+    final wasPlaying = _crossfadeShouldPlay;
     await active?.pause();
     await _gaplessPlayer.setAudioSources([
       for (final song in _queue)
@@ -887,6 +902,7 @@ class AudioPlayerService {
   }) async {
     _ensureFadePlayers();
     _rampGeneration++;
+    _swapPlayIntent = null;
     _fadeRampTimer?.cancel();
     _fadeRampTimer = null;
     _fadeRampInProgress = false;
@@ -932,6 +948,7 @@ class AudioPlayerService {
 
   Future<void> _disposeFadePlayers() async {
     _rampGeneration++;
+    _swapPlayIntent = null;
     _fadeRampTimer?.cancel();
     _fadeRampTimer = null;
     _fadeRampInProgress = false;
@@ -1131,7 +1148,7 @@ class AudioPlayerService {
     final standby = _standbyFadePlayer;
     if (oldActive == null || standby == null) return;
     if (index < 0 || index >= _queue.length) return;
-    final shouldPlay = playWhenReady ?? oldActive.playing;
+    _swapPlayIntent = playWhenReady ?? _crossfadeShouldPlay;
     _currentIndex = index;
     final resolvedOrderPos = orderPos ?? _order.indexOf(index);
     if (resolvedOrderPos >= 0) _orderPos = resolvedOrderPos;
@@ -1151,17 +1168,21 @@ class AudioPlayerService {
       _errorIndexController.add(index);
       _consecutiveErrorSkips++;
       if (!shouldKeepSkippingAfterError(_consecutiveErrorSkips)) {
+        _swapPlayIntent = null;
         _currentIndexController.add(_currentIndex);
         return;
       }
-      await _skipToNextAfterError(playWhenReady: shouldPlay);
+      await _skipToNextAfterError(playWhenReady: _crossfadeShouldPlay);
       return;
     }
     _errorSkipsResetForCurrentTrack = false;
-    if (shouldPlay) unawaited(standby.play());
     await oldActive.setVolume(1);
     await oldActive.seek(Duration.zero);
     if (generation != _rampGeneration) return;
+    // Read only now: a pause or play during the load has updated it.
+    final shouldPlay = _crossfadeShouldPlay;
+    _swapPlayIntent = null;
+    if (shouldPlay) unawaited(standby.play());
     _fadeActiveIsA = !_fadeActiveIsA;
     _standbyIndex = null;
     _bindCrossfadeActiveForwarding();
@@ -1172,6 +1193,7 @@ class AudioPlayerService {
     var nextPos = _orderPos + 1;
     if (nextPos >= _order.length) {
       if (_repeatMode != RepeatMode.all || _order.isEmpty) {
+        _swapPlayIntent = null;
         _currentIndexController.add(_currentIndex);
         return;
       }

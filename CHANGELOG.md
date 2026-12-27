@@ -10,6 +10,29 @@ The 1.0.0 and 1.1.0 sections below are reconstructed from git history — the ve
 number was not maintained per-change before this policy existed, so they summarise a
 range of work rather than a single release.
 
+## 1.15.2 — 2026-12-27
+
+### Added
+- Backups include rhythm-mode bests (format version 6). Older backups restore as
+  before, and a restore never lowers a better score.
+
+### Changed
+- **Rewinding or repeating a song in rhythm mode starts a new run**, so a high
+  score always comes from a single playthrough.
+- A missing file is only re-linked to one of the same length, so two different
+  tracks both called `01.mp3` are no longer mistaken for each other.
+
+### Fixed
+- **Skipping quickly with crossfade on** no longer leaves the player paused, and
+  pausing or playing while a track is changing is respected.
+- Restoring a backup that holds two playlists with the same name keeps both,
+  instead of folding them into one.
+- A moved file that the device has renumbered no longer shows up twice. The
+  copies are merged, keeping likes, vibes, playlists, lyrics, play counts and
+  rhythm scores.
+- An open playlist follows songs being added, removed or reordered.
+- Importing a JSON file that isn't a Zivybb backup says so.
+
 ## 1.15.1 — 2026-11-25
 
 ### Fixed

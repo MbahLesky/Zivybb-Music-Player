@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zivybb/core/services/missing_file_service.dart';
 import 'package:zivybb/data/datasources/app_database.dart';
 import 'package:zivybb/data/models/song.dart';
+import 'package:zivybb/data/repositories/game_score_repository.dart';
+import 'package:zivybb/data/repositories/playlist_repository.dart';
 import 'package:zivybb/data/repositories/song_repository.dart';
 
 import 'support/fake_scanner.dart';
@@ -331,7 +333,7 @@ void main() {
               title: 'Live Clip',
               artist: 'Band',
               album: 'Live',
-              durationMs: 240000,
+              durationMs: 180000,
               isVideo: const Value(true),
               isMissing: const Value(true),
             ),
@@ -366,6 +368,102 @@ void main() {
       )..where((t) => t.id.equals('vid-1'))).getSingle();
       expect(row.filePath, '/new/clip.mp4');
       expect(row.isMissing, isFalse);
+    });
+  });
+
+  group('a moved file the scan has already re-added', () {
+    late SongRepository songs;
+    late PlaylistRepository playlists;
+    late GameScoreRepository scores;
+    late FakeScanner scanner;
+    late String playlistId;
+
+    setUp(() async {
+      scanner = FakeScanner([deviceSong(id: 'old', filePath: '/old/a.mp3')]);
+      songs = SongRepository(database: database, scanner: scanner);
+      playlists = PlaylistRepository(database: database);
+      scores = GameScoreRepository(database: database);
+      await songs.refreshFromDevice();
+      await songs.setLiked('old', true);
+      await songs.updateMetadata(
+        'old',
+        title: 'My title',
+        artist: 'Artist',
+        album: 'Album',
+      );
+      await scores.recordRun('old', score: 700, maxCombo: 9);
+      final playlist = await playlists.createPlaylist('Mix');
+      playlistId = playlist.id;
+      await playlists.addSong(playlistId, 'old');
+    });
+
+    Future<void> expectOneSongWithItsHistory() async {
+      final all = await songs.allSongs();
+      expect(all.map((song) => song.id), ['new']);
+      expect(all.single.isLiked, isTrue);
+      expect(all.single.isMissing, isFalse);
+      expect(all.single.title, 'My title');
+      expect((await scores.scoreFor('new')).highScore, 700);
+      final playlist = await playlists.watchPlaylistWithSongs(playlistId).first;
+      expect(playlist!.songs.map((song) => song.id), ['new']);
+    }
+
+    test('ends up as one song that keeps its likes and playlists', () async {
+      final moved = await writeFile('a.mp3');
+      scanner.songs = [deviceSong(id: 'new', filePath: moved.path)];
+      await songs.refreshFromDevice();
+      await songs.detectMissingFiles();
+
+      await MissingFileService(
+        songRepository: songs,
+        scanner: scanner,
+      ).autoRelinkAll();
+
+      // One song straight away; the next scan gives it the device's new id.
+      expect(await songs.allSongs(), hasLength(1));
+      await songs.refreshFromDevice();
+      await expectOneSongWithItsHistory();
+    });
+
+    test('merges when the kept song is already in the playlist', () async {
+      final moved = await writeFile('a.mp3');
+      scanner.songs = [deviceSong(id: 'new', filePath: moved.path)];
+      await songs.refreshFromDevice();
+      await playlists.addSong(playlistId, 'new');
+
+      await songs.relink('old', moved.path);
+
+      expect(await songs.allSongs(), hasLength(1));
+      await songs.refreshFromDevice();
+      await expectOneSongWithItsHistory();
+    });
+
+    test('is folded in by a scan that only renumbers it', () async {
+      scanner.songs = [deviceSong(id: 'new', filePath: '/old/a.mp3')];
+      await songs.refreshFromDevice();
+      await expectOneSongWithItsHistory();
+    });
+
+    test('is left alone when the lengths differ', () async {
+      scanner.songs = [
+        Song(
+          id: 'new',
+          filePath: '/other/a.mp3',
+          title: 'Title',
+          artist: 'Artist',
+          album: 'Album',
+          duration: const Duration(minutes: 9),
+        ),
+      ];
+      await songs.refreshFromDevice();
+      await songs.detectMissingFiles();
+
+      await MissingFileService(
+        songRepository: songs,
+        scanner: scanner,
+      ).autoRelinkAll();
+
+      expect(await songs.allSongs(), hasLength(2));
     });
   });
 }

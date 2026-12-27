@@ -28,6 +28,17 @@ class FakeVisualizerSource extends VisualizerSourceController {
   List<double>? build() => bands;
 }
 
+/// Notes where tiles are drawn, ignoring everything else on the board.
+class _TileCanvas implements Canvas {
+  final tops = <double>[];
+
+  @override
+  void drawRRect(RRect rrect, Paint paint) => tops.add(rrect.top);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
 GameTile _tile({
   int lane = 0,
   double hitMs = 900,
@@ -271,6 +282,40 @@ void main() {
       expect(find.byIcon(Icons.skip_next), findsOneWidget);
       expect(find.byIcon(Icons.skip_previous), findsOneWidget);
 
+      await _teardown(tester);
+    });
+
+    testWidgets('draws tiles that move down the board', (tester) async {
+      // Regression test: the painter held the clock reading from when the
+      // screen was built, so tiles existed and expired but none was drawn.
+      final database = AppDatabase.connect(NativeDatabase.memory());
+      addTearDown(database.close);
+      final song = fakeSong();
+      await _seedSong(database, song);
+      await tester.pumpWidget(
+        wrap(database: database, playback: playingState(song)),
+      );
+
+      final board = find.byWidgetPredicate(
+        (widget) =>
+            widget is CustomPaint && widget.painter is RhythmTilePainter,
+      );
+      List<double> tops() {
+        final canvas = _TileCanvas();
+        (tester.widget<CustomPaint>(board).painter! as RhythmTilePainter).paint(
+          canvas,
+          tester.getSize(board),
+        );
+        return canvas.tops;
+      }
+
+      await _run(tester);
+      final before = tops();
+      await tester.pump(const Duration(milliseconds: 50));
+      final after = tops();
+
+      expect(before, isNotEmpty);
+      expect(after.last, greaterThan(before.last));
       await _teardown(tester);
     });
 

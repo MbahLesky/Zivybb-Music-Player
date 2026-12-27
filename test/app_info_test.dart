@@ -11,10 +11,10 @@ void main() {
       const info = AppInfo();
       expect(info.appName, 'Zivybb');
       expect(info.packageName, 'com.iamlespa.zivybb');
-      expect(info.version, '1.15.1');
-      expect(info.buildNumber, '32');
-      expect(info.versionWithBuild, 'v1.15.1+32');
-      expect(info.displayVersion, 'Version 1.15.1 (Build 32)');
+      expect(info.version, '1.15.2');
+      expect(info.buildNumber, '33');
+      expect(info.versionWithBuild, 'v1.15.2+33');
+      expect(info.displayVersion, 'Version 1.15.2 (Build 33)');
     });
 
     test('custom values are formatted correctly', () {
@@ -33,8 +33,8 @@ void main() {
       PackageInfo.setMockInitialValues(
         appName: 'Zivybb Test',
         packageName: 'com.iamlespa.zivybb.test',
-        version: '1.15.1',
-        buildNumber: '32',
+        version: '1.15.2',
+        buildNumber: '33',
         buildSignature: '',
       );
 
@@ -44,9 +44,9 @@ void main() {
       final appInfo = await container.read(appInfoProvider.future);
       expect(appInfo.appName, 'Zivybb Test');
       expect(appInfo.packageName, 'com.iamlespa.zivybb.test');
-      expect(appInfo.version, '1.15.1');
-      expect(appInfo.buildNumber, '32');
-      expect(appInfo.displayVersion, 'Version 1.15.1 (Build 32)');
+      expect(appInfo.version, '1.15.2');
+      expect(appInfo.buildNumber, '33');
+      expect(appInfo.displayVersion, 'Version 1.15.2 (Build 33)');
     });
   });
 }

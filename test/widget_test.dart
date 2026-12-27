@@ -33,7 +33,7 @@ void main() {
 
       await tester.scrollUntilVisible(find.text('About'), 100);
       expect(find.text('About'), findsOneWidget);
-      expect(find.textContaining('Version 1.15.1 (Build 32)'), findsWidgets);
+      expect(find.textContaining('Version 1.15.2 (Build 33)'), findsWidgets);
 
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(milliseconds: 1));
@@ -60,7 +60,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(AboutDialog), findsOneWidget);
-    expect(find.text('v1.15.1+32'), findsOneWidget);
+    expect(find.text('v1.15.2+33'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(milliseconds: 1));

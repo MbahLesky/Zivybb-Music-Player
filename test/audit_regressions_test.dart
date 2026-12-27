@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
@@ -133,6 +134,37 @@ class _MinimalAudioPlayer implements AudioPlayer {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// Remembers whether it is playing and holds each load until released, so a
+/// test can act while a track change is still in progress.
+class _SlowAudioPlayer extends _MinimalAudioPlayer {
+  static Completer<void>? gate;
+  static final all = <_SlowAudioPlayer>[];
+
+  _SlowAudioPlayer() {
+    all.add(this);
+  }
+
+  bool _isPlaying = false;
+
+  @override
+  bool get playing => _isPlaying;
+  @override
+  Future<void> play() async => _isPlaying = true;
+  @override
+  Future<void> pause() async => _isPlaying = false;
+
+  @override
+  Future<Duration?> setAudioSource(
+    AudioSource source, {
+    bool preload = true,
+    int? initialIndex,
+    Duration? initialPosition,
+  }) async {
+    await gate?.future;
+    return super.setAudioSource(source);
+  }
+}
+
 Song _song(String id, {String? filePath, String artist = 'Artist'}) => Song(
   id: id,
   filePath: filePath ?? '/music/$id.mp3',
@@ -203,6 +235,62 @@ void main() {
         expect(indices.last, 1);
       },
     );
+  });
+
+  group('skipping quickly with crossfade on', () {
+    late AudioPlayerService service;
+
+    setUp(() async {
+      _SlowAudioPlayer.gate = null;
+      _SlowAudioPlayer.all.clear();
+      service = AudioPlayerService(
+        player: _MinimalAudioPlayer(),
+        fadePlayerFactory: _SlowAudioPlayer.new,
+      );
+      await service.setCrossfadeSettings(
+        enabled: true,
+        duration: const Duration(seconds: 3),
+      );
+      await service.loadQueue([_song('a'), _song('b'), _song('c')]);
+      await service.play();
+    });
+    tearDown(() => service.dispose());
+
+    /// The tracks playing now, by file name.
+    List<String> playing() => [
+      for (final player in _SlowAudioPlayer.all)
+        if (player.playing)
+          (player.sources.single as UriAudioSource).uri.pathSegments.last,
+    ];
+
+    Future<void> skipTwice({Future<void> Function()? during}) async {
+      final gate = _SlowAudioPlayer.gate = Completer<void>();
+      final first = service.seekToNext();
+      await pumpEventQueue();
+      final second = service.seekToNext();
+      await pumpEventQueue();
+      await during?.call();
+      gate.complete();
+      await Future.wait([first, second]);
+    }
+
+    test('keeps playing, on the last track asked for', () async {
+      await skipTwice();
+      expect(playing(), ['c.mp3']);
+    });
+
+    test('stays paused if paused while the track loads', () async {
+      await skipTwice(during: service.pause);
+      expect(playing(), isEmpty);
+      await service.play();
+      expect(playing(), ['c.mp3']);
+    });
+
+    test('a skip while paused does not start playback', () async {
+      await service.pause();
+      await skipTwice();
+      expect(playing(), isEmpty);
+    });
   });
 
   group('Song.copyWith nullable clearing', () {
@@ -441,6 +529,7 @@ void main() {
           settingsRepository: settings,
           vibeTagRepository: vibes,
           equalizerPresetRepository: eq,
+          gameScoreRepository: GameScoreRepository(database: database),
         );
 
         await database

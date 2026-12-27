@@ -13,6 +13,7 @@ import '../models/equalizer_preset.dart';
 import '../models/library_source_filter.dart';
 import '../models/vibe_tag.dart';
 import 'equalizer_preset_repository.dart';
+import 'game_score_repository.dart';
 import 'playlist_repository.dart';
 import 'settings_repository.dart';
 import 'song_repository.dart';
@@ -50,6 +51,8 @@ class BackupEntry {
 /// rather than failing the whole restore, consistent with this app's
 /// missing-file philosophy (SRS F-5.3).
 ///
+/// Format version 6 adds rhythm-mode bests, custom lyrics and the time the
+/// backup was made.
 /// Format version 5 adds the library-source filter (which folders and what
 /// minimum track length count as music). Format version 4 carries every
 /// stored setting rather than the six theme and crossfade ones earlier
@@ -70,6 +73,7 @@ class BackupRepository {
     required this._settingsRepository,
     required this._vibeTagRepository,
     required this._equalizerPresetRepository,
+    required this._gameScoreRepository,
   });
 
   final AppDatabase _database;
@@ -78,6 +82,7 @@ class BackupRepository {
   final SettingsRepository _settingsRepository;
   final VibeTagRepository _vibeTagRepository;
   final EqualizerPresetRepository _equalizerPresetRepository;
+  final GameScoreRepository _gameScoreRepository;
   static const _uuid = Uuid();
 
   Stream<List<BackupEntry>> watchBackups() {
@@ -101,8 +106,16 @@ class BackupRepository {
       await _equalizerPresetRepository.allPresets(),
     );
 
+    final gameScores = await _gameScoreRepository.allScores();
+    final pathBySongId = {
+      for (final song in await _songRepository.allSongs())
+        song.id: song.filePath,
+    };
+    final createdAt = DateTime.now();
+
     final data = {
-      'version': 5,
+      'version': 6,
+      'createdAt': createdAt.toIso8601String(),
       // Every column of the settings row.
       'settings': {
         'adaptiveDarkModeEnabled': settings.adaptiveDarkModeEnabled,
@@ -180,11 +193,19 @@ class BackupRepository {
             'songFilePaths': [for (final song in entry.songs) song.filePath],
           },
       ],
+      'gameScores': [
+        for (final score in gameScores)
+          {
+            'filePath': ?pathBySongId[score.songId],
+            'highScore': score.highScore,
+            'maxCombo': score.maxCombo,
+            'playCount': score.playCount,
+          },
+      ],
     };
 
     final backupsDir = await _backupsDirectory();
     final id = _uuid.v4();
-    final createdAt = DateTime.now();
     final fileName =
         'zivybb_backup_${createdAt.toIso8601String().replaceAll(':', '-')}.json';
     final file = File(p.join(backupsDir.path, fileName));
@@ -247,6 +268,15 @@ class BackupRepository {
       throw const FormatException('Selected file is not valid JSON.');
     }
     if (decoded is! Map<String, dynamic>) {
+      throw const FormatException(
+        'Selected file is not a valid Zivybb backup.',
+      );
+    }
+    // Any JSON object would otherwise "restore" nothing and report success.
+    if (decoded['version'] is! int ||
+        !(decoded['settings'] is Map ||
+            decoded['songs'] is List ||
+            decoded['playlists'] is List)) {
       throw const FormatException(
         'Selected file is not a valid Zivybb backup.',
       );
@@ -343,6 +373,14 @@ class BackupRepository {
         throw const FormatException(
           'Backup playlist "songFilePaths" must be a list of strings.',
         );
+      }
+    }
+
+    for (final score in expectOptionalMapList('gameScores')) {
+      for (final key in const ['highScore', 'maxCombo', 'playCount']) {
+        if (score[key] != null && score[key] is! int) {
+          throw FormatException('Backup score "$key" must be a whole number.');
+        }
       }
     }
   }
@@ -462,6 +500,10 @@ class BackupRepository {
         ]);
       }
 
+      // Each playlist here is matched only once, so two that share a name in
+      // the backup stay two playlists rather than the second replacing the
+      // first.
+      final restoredPlaylistIds = <String>{};
       for (final entry in (data['playlists'] as List?) ?? const []) {
         final map = entry as Map<String, dynamic>;
         final filePaths =
@@ -470,10 +512,24 @@ class BackupRepository {
           for (final filePath in filePaths)
             if (byFilePath[filePath] case final match?) match.id,
         ];
-        await _playlistRepository.upsertManualPlaylist(
+        final restored = await _playlistRepository.upsertManualPlaylist(
           id: map['id'] as String?,
           name: map['name'] as String? ?? 'Restored playlist',
           songIds: songIds,
+          notMatching: restoredPlaylistIds,
+        );
+        restoredPlaylistIds.add(restored.id);
+      }
+
+      for (final entry in (data['gameScores'] as List?) ?? const []) {
+        final map = entry as Map<String, dynamic>;
+        final match = byFilePath[map['filePath'] as String?];
+        if (match == null) continue;
+        await _gameScoreRepository.mergeBest(
+          match.id,
+          highScore: map['highScore'] as int? ?? 0,
+          maxCombo: map['maxCombo'] as int? ?? 0,
+          playCount: map['playCount'] as int? ?? 0,
         );
       }
     });
@@ -677,6 +733,7 @@ final backupRepositoryProvider = Provider<BackupRepository>((ref) {
     settingsRepository: ref.watch(settingsRepositoryProvider),
     vibeTagRepository: ref.watch(vibeTagRepositoryProvider),
     equalizerPresetRepository: ref.watch(equalizerPresetRepositoryProvider),
+    gameScoreRepository: ref.watch(gameScoreRepositoryProvider),
   );
 });
 

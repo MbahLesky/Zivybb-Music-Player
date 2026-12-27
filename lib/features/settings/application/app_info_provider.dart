@@ -11,14 +11,14 @@ class AppInfo {
   const AppInfo({
     this.appName = 'Zivybb',
     this.packageName = 'com.iamlespa.zivybb',
-    this.version = '1.15.1',
-    this.buildNumber = '32',
+    this.version = '1.15.2',
+    this.buildNumber = '33',
   });
 
-  /// Displays version and build in tag format, e.g. "v1.15.1+32".
+  /// Displays version and build in tag format, e.g. "v1.15.2+33".
   String get versionWithBuild => 'v$version+$buildNumber';
 
-  /// Displays human-readable version and build, e.g. "Version 1.15.1 (Build 32)".
+  /// Displays human-readable version and build, e.g. "Version 1.15.2 (Build 33)".
   String get displayVersion => 'Version $version (Build $buildNumber)';
 }
 
@@ -32,8 +32,8 @@ final appInfoProvider = FutureProvider<AppInfo>((ref) async {
       packageName: info.packageName.isNotEmpty
           ? info.packageName
           : 'com.iamlespa.zivybb',
-      version: info.version.isNotEmpty ? info.version : '1.15.1',
-      buildNumber: info.buildNumber.isNotEmpty ? info.buildNumber : '32',
+      version: info.version.isNotEmpty ? info.version : '1.15.2',
+      buildNumber: info.buildNumber.isNotEmpty ? info.buildNumber : '33',
     );
   } catch (_) {
     return const AppInfo();

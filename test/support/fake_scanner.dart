@@ -10,7 +10,7 @@ import 'package:zivybb/data/models/song.dart';
 class FakeScanner implements MediaScannerService {
   FakeScanner([this.songs = const []]);
 
-  final List<Song> songs;
+  List<Song> songs;
 
   @override
   Future<bool> hasLibraryAccess() async => true;
