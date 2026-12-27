@@ -41,7 +41,7 @@ class _SleepTimerSheetState extends ConsumerState<SleepTimerSheet> {
               title: const Text('Sleep timer'),
               subtitle: Text(
                 timer.isActive
-                    ? 'Pausing in ${_formatRemaining(timer.remaining!)}'
+                    ? _describeRemaining(timer.remaining!)
                     : 'Pause playback after a while',
               ),
             ),
@@ -63,7 +63,10 @@ class _SleepTimerSheetState extends ConsumerState<SleepTimerSheet> {
                 'Wait for the song to end instead of cutting it off',
               ),
               value: _finishCurrentTrack,
-              onChanged: (value) => setState(() => _finishCurrentTrack = value),
+              onChanged: (value) {
+                setState(() => _finishCurrentTrack = value);
+                controller.setFinishCurrentTrack(value);
+              },
             ),
             const Divider(height: 1),
             Padding(
@@ -101,10 +104,10 @@ class _SleepTimerSheetState extends ConsumerState<SleepTimerSheet> {
     );
   }
 
-  String _formatRemaining(Duration remaining) {
-    if (remaining == Duration.zero) return 'when this track ends';
+  String _describeRemaining(Duration remaining) {
+    if (remaining == Duration.zero) return 'Pausing when this track ends';
     final minutes = remaining.inMinutes;
-    if (minutes >= 1) return '$minutes min';
-    return '${remaining.inSeconds} sec';
+    if (minutes >= 1) return 'Pausing in $minutes min';
+    return 'Pausing in ${remaining.inSeconds} sec';
   }
 }

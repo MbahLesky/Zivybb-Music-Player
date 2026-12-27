@@ -74,6 +74,7 @@ class _WaveVisualizerState extends ConsumerState<WaveVisualizer>
   static const _referenceFallPerSecond = 0.35;
 
   late final Ticker _ticker = createTicker(_onTick);
+  final ValueNotifier<int> _repaintNotifier = ValueNotifier<int>(0);
   late List<double> _barPhases;
   late List<double> _amplitudes;
   late List<double> _peaks;
@@ -86,6 +87,8 @@ class _WaveVisualizerState extends ConsumerState<WaveVisualizer>
 
   /// Last real capture frame, for [VisualizerMath.emphasiseTransients], and
   /// the rolling loudness the levels are normalised against.
+  List<double>? _lastLiveFrame;
+  List<double> _lastCaptureNormalized = const [];
   List<double>? _previousBands;
   double _loudnessReference = 0;
   List<double> _bandReferences = const [];
@@ -121,13 +124,24 @@ class _WaveVisualizerState extends ConsumerState<WaveVisualizer>
     );
     _lastElapsed = elapsed;
 
-    final raw = live == null
-        ? VisualizerMath.amplitudesAt(
-            elapsedSeconds: elapsed.inMilliseconds / 1000,
-            barPhases: _barPhases,
-            beatsPerMinute: _simulatedTempo,
-          )
-        : _readCapture(live, deltaSeconds);
+    final List<double> raw;
+    if (live == null) {
+      _lastLiveFrame = null;
+      raw = VisualizerMath.amplitudesAt(
+        elapsedSeconds: elapsed.inMilliseconds / 1000,
+        barPhases: _barPhases,
+        beatsPerMinute: _simulatedTempo,
+      );
+    } else if (identical(live, _lastLiveFrame) &&
+        _lastCaptureNormalized.isNotEmpty) {
+      // Android's Visualizer emits at ~20Hz while the display ticks at 60Hz+.
+      // Reusing the normalized result between identical capture frames keeps
+      // transient emphasis from zeroing out on the duplicate ticks.
+      raw = _lastCaptureNormalized;
+    } else {
+      _lastLiveFrame = live;
+      raw = _lastCaptureNormalized = _readCapture(live, deltaSeconds);
+    }
 
     // Shaped before smoothing, so the eased value chases the contrast the
     // user asked for rather than the contrast being flattened back out by
@@ -140,19 +154,21 @@ class _WaveVisualizerState extends ConsumerState<WaveVisualizer>
         ? shaped
         : [for (final value in shaped) value * envelope];
 
-    setState(() {
-      _amplitudes = VisualizerMath.smoothTowards(
-        current: _amplitudes,
-        target: target,
-        attack: tuning.attack,
-        decay: tuning.decay,
-      );
-      final fall = _peakFallPerSecond * deltaSeconds;
-      _peaks = [
-        for (var i = 0; i < _amplitudes.length; i++)
-          math.max(_amplitudes[i], _peaks[i] - fall),
-      ];
-    });
+    // Mutate the amplitude and peak buffers in place and notify the CustomPaint
+    // directly via `_repaintNotifier`, avoiding 60fps widget-tree rebuilds.
+    final nextAmplitudes = VisualizerMath.smoothTowards(
+      current: _amplitudes,
+      target: target,
+      attack: tuning.attack,
+      decay: tuning.decay,
+    );
+    final fall = _peakFallPerSecond * deltaSeconds;
+    for (var i = 0; i < _amplitudes.length; i++) {
+      final amp = nextAmplitudes[i];
+      _amplitudes[i] = amp;
+      _peaks[i] = math.max(amp, _peaks[i] - fall);
+    }
+    _repaintNotifier.value++;
   }
 
   /// Turns one capture frame into bar levels that read as beats.
@@ -205,6 +221,7 @@ class _WaveVisualizerState extends ConsumerState<WaveVisualizer>
   @override
   void dispose() {
     _ticker.dispose();
+    _repaintNotifier.dispose();
     super.dispose();
   }
 
@@ -238,12 +255,15 @@ class _WaveVisualizerState extends ConsumerState<WaveVisualizer>
       // The previous track's loudness says nothing about this one, and
       // carrying it over would open the new track badly over- or
       // under-scaled until the reference caught up.
+      _lastLiveFrame = null;
+      _lastCaptureNormalized = const [];
       _previousBands = null;
       _loudnessReference = 0;
       _bandReferences = const [];
     }
 
     if (isPlaying && !_ticker.isActive) {
+      _lastElapsed = Duration.zero;
       _ticker.start();
     } else if (!isPlaying && _ticker.isActive) {
       _ticker.stop();
@@ -259,6 +279,7 @@ class _WaveVisualizerState extends ConsumerState<WaveVisualizer>
         amplitudes: _amplitudes,
         peaks: _peaks,
         color: color,
+        repaint: _repaintNotifier,
       ),
     );
 

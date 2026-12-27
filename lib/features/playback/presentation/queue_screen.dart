@@ -22,6 +22,14 @@ class QueueScreen extends ConsumerWidget {
       playbackControllerProvider.select((s) => (s.queue, s.currentIndex)),
     );
 
+    // Precompute per-song occurrence indices so duplicate tracks in the queue
+    // (added via "Play next" or "Add to queue") still get unique widget keys.
+    final counts = <String, int>{};
+    final itemKeys = [
+      for (final song in queue)
+        ValueKey('${song.id}#${counts[song.id] = (counts[song.id] ?? 0) + 1}'),
+    ];
+
     return Scaffold(
       appBar: GradientAppBar(
         title: const Text('Up Next'),
@@ -64,7 +72,7 @@ class QueueScreen extends ConsumerWidget {
                 final song = queue[index];
                 final isCurrent = index == currentIndex;
                 return Container(
-                  key: ValueKey(song.id),
+                  key: itemKeys[index],
                   color: isCurrent
                       ? Theme.of(
                           context,

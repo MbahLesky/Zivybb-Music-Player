@@ -216,25 +216,16 @@ class _BatchVibeTaggingSheet extends ConsumerStatefulWidget {
 
 class _BatchVibeTaggingSheetState
     extends ConsumerState<_BatchVibeTaggingSheet> {
-  final Set<String> _appliedVibeIds = {};
-
-  Future<void> _toggleBatchVibe(VibeTag tag) async {
+  Future<void> _toggleBatchVibe(
+    VibeTag tag, {
+    required bool allHaveVibe,
+  }) async {
     final repo = ref.read(vibeTagRepositoryProvider);
-    final adding = !_appliedVibeIds.contains(tag.id);
-    setState(() {
-      if (adding) {
-        _appliedVibeIds.add(tag.id);
-      } else {
-        _appliedVibeIds.remove(tag.id);
-      }
-    });
-    for (final song in widget.songs) {
-      if (adding) {
-        await repo.addVibeToSong(song.id, tag.id);
-      } else {
-        await repo.removeVibeFromSong(song.id, tag.id);
-      }
-    }
+    await repo.batchUpdateSongVibe(
+      widget.songs.map((song) => song.id),
+      tag.id,
+      add: !allHaveVibe,
+    );
     await ref.read(vibePlaylistGeneratorProvider).regenerateAll();
   }
 
@@ -242,7 +233,19 @@ class _BatchVibeTaggingSheetState
   Widget build(BuildContext context) {
     final vibeTags = ref.watch(vibeTagsStreamProvider);
     final groups = ref.watch(vibeGroupsProvider);
+    final allSongVibes =
+        ref.watch(songVibeIdsStreamProvider).value ??
+        const <String, List<String>>{};
     final theme = Theme.of(context);
+
+    // Count how many selected songs already carry each vibe so chips reflect
+    // live shared state (checked when every selected song has the vibe).
+    final countsByVibe = <String, int>{};
+    for (final song in widget.songs) {
+      for (final vibeId in allSongVibes[song.id] ?? const <String>[]) {
+        countsByVibe[vibeId] = (countsByVibe[vibeId] ?? 0) + 1;
+      }
+    }
 
     return SafeArea(
       child: ConstrainedBox(
@@ -305,22 +308,37 @@ class _BatchVibeTaggingSheetState
                                       runSpacing: 8,
                                       children: [
                                         for (final tag in group.vibes)
-                                          FilterChip(
-                                            label: Text(tag.label),
-                                            avatar: CircleAvatar(
-                                              backgroundColor: colorFromHex(
-                                                tag.colorHex,
-                                              ),
-                                              radius: 8,
-                                            ),
-                                            selected: _appliedVibeIds.contains(
-                                              tag.id,
-                                            ),
-                                            selectedColor: colorFromHex(
-                                              tag.colorHex,
-                                            ).withValues(alpha: 0.28),
-                                            onSelected: (_) =>
-                                                _toggleBatchVibe(tag),
+                                          Builder(
+                                            builder: (context) {
+                                              final count =
+                                                  countsByVibe[tag.id] ?? 0;
+                                              final allSelected =
+                                                  count == widget.songs.length;
+                                              final partial =
+                                                  count > 0 && !allSelected;
+                                              return FilterChip(
+                                                label: Text(
+                                                  partial
+                                                      ? '${tag.label} ($count/${widget.songs.length})'
+                                                      : tag.label,
+                                                ),
+                                                avatar: CircleAvatar(
+                                                  backgroundColor: colorFromHex(
+                                                    tag.colorHex,
+                                                  ),
+                                                  radius: 8,
+                                                ),
+                                                selected: allSelected,
+                                                selectedColor: colorFromHex(
+                                                  tag.colorHex,
+                                                ).withValues(alpha: 0.28),
+                                                onSelected: (_) =>
+                                                    _toggleBatchVibe(
+                                                      tag,
+                                                      allHaveVibe: allSelected,
+                                                    ),
+                                              );
+                                            },
                                           ),
                                       ],
                                     ),

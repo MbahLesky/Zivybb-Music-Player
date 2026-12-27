@@ -168,6 +168,8 @@ class BackupRepository {
             'filePath': song.filePath,
             'isLiked': song.isLiked,
             'vibeTagIds': vibeIdsBySong[song.id] ?? const <String>[],
+            if (song.lyrics != null && song.lyrics!.trim().isNotEmpty)
+              'lyrics': song.lyrics,
           },
       ],
       'playlists': [
@@ -216,8 +218,16 @@ class BackupRepository {
     if (!await file.exists()) {
       throw StateError('Backup file not found: ${row.filePath}');
     }
-    final data = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
-    await restoreFromJsonData(data);
+    final dynamic decoded;
+    try {
+      decoded = jsonDecode(await file.readAsString());
+    } catch (_) {
+      throw const FormatException('Backup file is not valid JSON.');
+    }
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Backup file is not a valid Zivybb backup.');
+    }
+    await restoreFromJsonData(decoded);
   }
 
   /// Restores playlists, liked songs, vibes, and settings from an external [file],
@@ -273,125 +283,200 @@ class BackupRepository {
     return BackupEntry(id: '', createdAt: DateTime.now(), filePath: file.path);
   }
 
-  /// Restores state from decoded backup JSON [data].
+  /// Validates the top-level and element shapes of a decoded backup payload
+  /// before any database writes happen, throwing a [FormatException] on any
+  /// malformed section rather than failing mid-restore with a [TypeError].
+  static void _validateBackupData(Map<String, dynamic> data) {
+    Map<String, dynamic>? expectOptionalMap(String key) {
+      final value = data[key];
+      if (value == null) return null;
+      if (value is! Map<String, dynamic>) {
+        throw FormatException('Backup "$key" section must be a JSON object.');
+      }
+      return value;
+    }
+
+    List<Map<String, dynamic>> expectOptionalMapList(String key) {
+      final value = data[key];
+      if (value == null) return const [];
+      if (value is! List) {
+        throw FormatException('Backup "$key" section must be a JSON array.');
+      }
+      final result = <Map<String, dynamic>>[];
+      for (final item in value) {
+        if (item is! Map<String, dynamic>) {
+          throw FormatException('Every entry in "$key" must be a JSON object.');
+        }
+        result.add(item);
+      }
+      return result;
+    }
+
+    final eq = expectOptionalMap('equalizer');
+    if (eq != null && eq['customBandGains'] != null) {
+      final gains = eq['customBandGains'];
+      if (gains is! List || gains.any((g) => g is! num)) {
+        throw const FormatException(
+          'Backup "equalizer.customBandGains" must be a list of numbers.',
+        );
+      }
+    }
+
+    expectOptionalMap('settings');
+    expectOptionalMapList('vibeCategories');
+    expectOptionalMapList('vibeTags');
+
+    for (final song in expectOptionalMapList('songs')) {
+      final vibeTagIds = song['vibeTagIds'];
+      if (vibeTagIds != null &&
+          (vibeTagIds is! List || vibeTagIds.any((id) => id is! String))) {
+        throw const FormatException(
+          'Backup song "vibeTagIds" must be a list of strings.',
+        );
+      }
+    }
+
+    for (final playlist in expectOptionalMapList('playlists')) {
+      final paths = playlist['songFilePaths'];
+      if (paths != null &&
+          (paths is! List || paths.any((path) => path is! String))) {
+        throw const FormatException(
+          'Backup playlist "songFilePaths" must be a list of strings.',
+        );
+      }
+    }
+  }
+
+  /// Restores state from decoded backup JSON [data] atomically inside a single
+  /// database transaction.
   Future<void> restoreFromJsonData(Map<String, dynamic> data) async {
-    // The curve before the settings that may name it: the selected preset is
-    // a foreign key, so the `custom` row has to exist before a settings write
-    // can point at it.
-    final backedUpCurve =
-        ((data['equalizer'] as Map<String, dynamic>?)?['customBandGains']
-                as List?)
-            ?.cast<num>();
-    if (backedUpCurve != null) {
-      await _equalizerPresetRepository.upsertPreset(
-        EqualizerPreset(
-          id: customEqualizerPresetId,
-          // Only used if this install has no `custom` row yet; an existing
-          // one keeps the name the app itself seeded.
-          name: 'Custom',
-          bandGains: _normalizedBandGains(backedUpCurve),
-        ),
-      );
-    }
+    _validateBackupData(data);
 
-    final settingsJson = data['settings'] as Map<String, dynamic>?;
-    if (settingsJson != null) {
-      await _settingsRepository.replaceAll(
-        _settingsFrom(
-          settingsJson,
-          current: await _settingsRepository.currentSettings(),
-          knownPresetIds: {
-            for (final preset in await _equalizerPresetRepository.allPresets())
-              preset.id,
-          },
-        ),
-      );
-    }
+    await _database.transaction(() async {
+      // The curve before the settings that may name it: the selected preset is
+      // a foreign key, so the `custom` row has to exist before a settings write
+      // can point at it.
+      final backedUpCurve =
+          ((data['equalizer'] as Map<String, dynamic>?)?['customBandGains']
+                  as List?)
+              ?.cast<num>();
+      if (backedUpCurve != null) {
+        await _equalizerPresetRepository.upsertPreset(
+          EqualizerPreset(
+            id: customEqualizerPresetId,
+            // Only used if this install has no `custom` row yet; an existing
+            // one keeps the name the app itself seeded.
+            name: 'Custom',
+            bandGains: _normalizedBandGains(backedUpCurve),
+          ),
+        );
+      }
 
-    // Folders before the vibes that sit in them, and both before the per-song
-    // assignments, so nothing is restored pointing at something that doesn't
-    // exist yet. Restored folders and vibes update existing rows or insert new
-    // ones, preserving any newer vibes or folders added since. Version 2 and
-    // earlier backups have no folders, and their vibes restore uncategorised.
-    final backedUpCategories = (data['vibeCategories'] as List?) ?? const [];
-    for (final (index, entry) in backedUpCategories.indexed) {
-      final map = entry as Map<String, dynamic>;
-      final id = map['id'] as String?;
-      if (id == null) continue;
-      final sortOrder = (map['sortOrder'] as int?) ?? index;
-      await _vibeTagRepository.upsertVibeCategory(
-        VibeCategory(
-          id: id,
-          name: map['name'] as String? ?? id,
-          colorHex: map['colorHex'] as String? ?? '#7E57C2',
-        ),
-        sortOrder: sortOrder,
-      );
-    }
+      final settingsJson = data['settings'] as Map<String, dynamic>?;
+      if (settingsJson != null) {
+        await _settingsRepository.replaceAll(
+          _settingsFrom(
+            settingsJson,
+            current: await _settingsRepository.currentSettings(),
+            knownPresetIds: {
+              for (final preset
+                  in await _equalizerPresetRepository.allPresets())
+                preset.id,
+            },
+          ),
+        );
+      }
 
-    final knownCategoryIds = {
-      for (final category in await _vibeTagRepository.allVibeCategories())
-        category.id,
-    };
-    final backedUpTags = (data['vibeTags'] as List?) ?? const [];
-    for (final (index, entry) in backedUpTags.indexed) {
-      final map = entry as Map<String, dynamic>;
-      final id = map['id'] as String?;
-      if (id == null) continue;
-      final categoryId = map['categoryId'] as String?;
-      final sortOrder = (map['sortOrder'] as int?) ?? index;
-      await _vibeTagRepository.upsertVibeTag(
-        VibeTag(
-          id: id,
-          label: map['label'] as String? ?? id,
-          colorHex: map['colorHex'] as String? ?? '#FF7043',
-          // A folder the backup names but that no longer exists leaves the
-          // vibe uncategorised rather than dangling.
-          categoryId: knownCategoryIds.contains(categoryId) ? categoryId : null,
-        ),
-        sortOrder: sortOrder,
-      );
-    }
+      // Folders before the vibes that sit in them, and both before the per-song
+      // assignments, so nothing is restored pointing at something that doesn't
+      // exist yet. Restored folders and vibes update existing rows or insert new
+      // ones, preserving any newer vibes or folders added since. Version 2 and
+      // earlier backups have no folders, and their vibes restore uncategorised.
+      final backedUpCategories = (data['vibeCategories'] as List?) ?? const [];
+      for (final (index, entry) in backedUpCategories.indexed) {
+        final map = entry as Map<String, dynamic>;
+        final id = map['id'] as String?;
+        if (id == null) continue;
+        final sortOrder = (map['sortOrder'] as num?)?.toInt() ?? index;
+        await _vibeTagRepository.upsertVibeCategory(
+          VibeCategory(
+            id: id,
+            name: map['name'] as String? ?? id,
+            colorHex: map['colorHex'] as String? ?? '#7E57C2',
+          ),
+          sortOrder: sortOrder,
+        );
+      }
 
-    final knownVibeIds = {
-      for (final tag in await _vibeTagRepository.allVibeTags()) tag.id,
-    };
-    final currentSongs = await _songRepository.allSongs();
-    final byFilePath = {for (final song in currentSongs) song.filePath: song};
+      final knownCategoryIds = {
+        for (final category in await _vibeTagRepository.allVibeCategories())
+          category.id,
+      };
+      final backedUpTags = (data['vibeTags'] as List?) ?? const [];
+      for (final (index, entry) in backedUpTags.indexed) {
+        final map = entry as Map<String, dynamic>;
+        final id = map['id'] as String?;
+        if (id == null) continue;
+        final categoryId = map['categoryId'] as String?;
+        final sortOrder = (map['sortOrder'] as num?)?.toInt() ?? index;
+        await _vibeTagRepository.upsertVibeTag(
+          VibeTag(
+            id: id,
+            label: map['label'] as String? ?? id,
+            colorHex: map['colorHex'] as String? ?? '#FF7043',
+            // A folder the backup names but that no longer exists leaves the
+            // vibe uncategorised rather than dangling.
+            categoryId: knownCategoryIds.contains(categoryId)
+                ? categoryId
+                : null,
+          ),
+          sortOrder: sortOrder,
+        );
+      }
 
-    for (final entry in (data['songs'] as List?) ?? const []) {
-      final map = entry as Map<String, dynamic>;
-      final match = byFilePath[map['filePath'] as String?];
-      if (match == null) continue;
-      await _songRepository.setLiked(
-        match.id,
-        map['isLiked'] as bool? ?? false,
-      );
+      final knownVibeIds = {
+        for (final tag in await _vibeTagRepository.allVibeTags()) tag.id,
+      };
+      final currentSongs = await _songRepository.allSongs();
+      final byFilePath = {for (final song in currentSongs) song.filePath: song};
 
-      final vibeIds =
-          (map['vibeTagIds'] as List?)?.cast<String>() ??
-          // Version 1 fallback: one mood per song.
-          [?map['moodTagId'] as String?];
-      await _vibeTagRepository.setSongVibes(match.id, [
-        for (final id in vibeIds)
-          if (knownVibeIds.contains(id)) id,
-      ]);
-    }
+      for (final entry in (data['songs'] as List?) ?? const []) {
+        final map = entry as Map<String, dynamic>;
+        final match = byFilePath[map['filePath'] as String?];
+        if (match == null) continue;
+        await _songRepository.setLiked(
+          match.id,
+          map['isLiked'] as bool? ?? false,
+        );
+        if (map['lyrics'] is String) {
+          await _songRepository.updateLyrics(match.id, map['lyrics'] as String);
+        }
 
-    for (final entry in (data['playlists'] as List?) ?? const []) {
-      final map = entry as Map<String, dynamic>;
-      final filePaths =
-          (map['songFilePaths'] as List?)?.cast<String>() ?? const [];
-      final songIds = <String>[
-        for (final filePath in filePaths)
-          if (byFilePath[filePath] case final match?) match.id,
-      ];
-      await _playlistRepository.upsertManualPlaylist(
-        id: map['id'] as String?,
-        name: map['name'] as String? ?? 'Restored playlist',
-        songIds: songIds,
-      );
-    }
+        final vibeIds =
+            (map['vibeTagIds'] as List?)?.cast<String>() ??
+            // Version 1 fallback: one mood per song.
+            [?map['moodTagId'] as String?];
+        await _vibeTagRepository.setSongVibes(match.id, [
+          for (final id in vibeIds)
+            if (knownVibeIds.contains(id)) id,
+        ]);
+      }
+
+      for (final entry in (data['playlists'] as List?) ?? const []) {
+        final map = entry as Map<String, dynamic>;
+        final filePaths =
+            (map['songFilePaths'] as List?)?.cast<String>() ?? const [];
+        final songIds = <String>[
+          for (final filePath in filePaths)
+            if (byFilePath[filePath] case final match?) match.id,
+        ];
+        await _playlistRepository.upsertManualPlaylist(
+          id: map['id'] as String?,
+          name: map['name'] as String? ?? 'Restored playlist',
+          songIds: songIds,
+        );
+      }
+    });
   }
 
   Future<void> deleteBackup(String backupId) async {

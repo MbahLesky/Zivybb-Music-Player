@@ -31,7 +31,7 @@ Screen widgets are suffixed `Screen` (e.g., `PlaylistDetailScreen`); reusable wi
 
 ## 4. State Management
 
-- State management is `ChangeNotifier` controllers exposed through a single `InheritedWidget` (`lib/app_scope.dart`). The app has a small number of long-lived controllers, so a state management package would add a dependency without removing work. Revisit if that count grows or if controllers start needing to depend on each other.
+- State management uses Riverpod (`flutter_riverpod` — `NotifierProvider`, `AsyncNotifierProvider`, `StreamProvider`, and `Provider`) with scoped `.select(...)` watches to minimize widget rebuilds.
 - Business logic belongs in controllers/notifiers, not inside widget `build()` methods.
 - Widgets should be as stateless as possible; lift state up to the feature's application layer.
 

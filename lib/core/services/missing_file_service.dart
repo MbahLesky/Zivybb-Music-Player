@@ -30,25 +30,29 @@ class MissingFileService {
     return null;
   }
 
-  /// Re-links every missing song it can find a match for.
+  /// Re-links every missing song it can find a match for, returning the number
+  /// of songs that were successfully re-linked.
   ///
   /// Scans video files as well when [includeVideos] is true or when any of the
   /// missing tracks is itself a video.
-  Future<void> autoRelinkAll({bool includeVideos = false}) async {
+  Future<int> autoRelinkAll({bool includeVideos = false}) async {
     final missing = await _songRepository.missingSongs();
-    if (missing.isEmpty) return;
+    if (missing.isEmpty) return 0;
 
     final shouldScanVideos =
         includeVideos || missing.any((song) => song.isVideo);
     final deviceSongs = await _scanner.scanLibrary(
       includeVideos: shouldScanVideos,
     );
+    var relinked = 0;
     for (final song in missing) {
       final match = scanForMatch(song, deviceSongs);
       if (match != null) {
         await _songRepository.relink(song.id, match);
+        relinked++;
       }
     }
+    return relinked;
   }
 }
 

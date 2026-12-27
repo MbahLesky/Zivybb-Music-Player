@@ -13,6 +13,7 @@ void main() {
     'display sections',
     (WidgetTester tester) async {
       final database = AppDatabase.connect(NativeDatabase.memory());
+      addTearDown(database.close);
 
       await tester.pumpWidget(
         ProviderScope(
@@ -32,7 +33,7 @@ void main() {
 
       await tester.scrollUntilVisible(find.text('About'), 100);
       expect(find.text('About'), findsOneWidget);
-      expect(find.textContaining('Version 1.15.0 (Build 31)'), findsWidgets);
+      expect(find.textContaining('Version 1.15.1 (Build 32)'), findsWidgets);
 
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(milliseconds: 1));
@@ -43,6 +44,7 @@ void main() {
     WidgetTester tester,
   ) async {
     final database = AppDatabase.connect(NativeDatabase.memory());
+    addTearDown(database.close);
 
     await tester.pumpWidget(
       ProviderScope(
@@ -58,7 +60,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(AboutDialog), findsOneWidget);
-    expect(find.text('v1.15.0+31'), findsOneWidget);
+    expect(find.text('v1.15.1+32'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(milliseconds: 1));
@@ -73,6 +75,7 @@ void main() {
     // wrote to the database but the switch stayed put until the section was
     // closed and reopened.
     final database = AppDatabase.connect(NativeDatabase.memory());
+    addTearDown(database.close);
 
     await tester.pumpWidget(
       ProviderScope(
@@ -109,13 +112,12 @@ void main() {
   });
 
   testWidgets('ZivybbApp builds without error', (WidgetTester tester) async {
+    final database = AppDatabase.connect(NativeDatabase.memory());
+    addTearDown(database.close);
+
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [
-          appDatabaseProvider.overrideWithValue(
-            AppDatabase.connect(NativeDatabase.memory()),
-          ),
-        ],
+        overrides: [appDatabaseProvider.overrideWithValue(database)],
         child: const ZivybbApp(),
       ),
     );

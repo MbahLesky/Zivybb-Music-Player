@@ -10,6 +10,34 @@ The 1.0.0 and 1.1.0 sections below are reconstructed from git history — the ve
 number was not maintained per-change before this policy existed, so they summarise a
 range of work rather than a single release.
 
+## 1.15.1 — 2026-11-25
+
+### Fixed
+- **Queue, playback, and crossfade stability:**
+  - Copied loaded queues defensively, guarded empty queues and out-of-range indices, and fixed duplicate-track key collisions in `QueueScreen` and duplicate-track index tracking during reorder/remove/sort operations.
+  - Stopped leaking `AndroidEqualizer` and `AndroidLoudnessEnhancer` handles when switching between gapless and crossfade engines, avoided deadlocking on uninitialized standby equalizers, serialized engine switches, paused crossfade ramps when playback pauses, scaled ramp timing with playback speed, and eliminated stale async ramp races via monotonic ramp generations.
+  - Fixed false play-count inflation on paused session restores and queue reorders/removals, cleared persisted playback sessions when emptying the queue, and ensured `shuffleAndPlay` starts on the chosen shuffled track.
+  - Added full `content://` URI playback and missing-file handling for Android MediaStore videos, and hid "Set as ringtone" for video and content-URI items.
+  - Moved Android video MediaStore queries off the UI thread in `MainActivity.kt`, cleaned up Activity-scoped channels/executors on destroy, improved quarter-octave FFT banding in `AudioVisualizerBridge.kt`, and fixed `VisualizerSourceController` disconnect recovery.
+  - Expanded lock-screen/notification controls (`ZivybbAudioHandler`) with instant liked-state seeding, repeat/shuffle state sync, queue-item jump, fast-forward, and rewind.
+- **Data safety, backup/restore, and database hardening:**
+  - Made backup restore atomic inside a SQLite transaction with upfront schema validation, added custom lyrics round-tripping in backups, added error notifications and delete confirmations on `BackupRestoreScreen`, and guarded malformed JSON/enum rows across settings, presets, and playback sessions.
+  - Chunked SQLite `.isIn(...)` queries for libraries exceeding 999 tracks and preserved lyrics, `lastPlayedAt`, and Rhythm high scores when relinking duplicate song rows.
+  - Fixed `Song.copyWith` so nullable fields (`lyrics`, `lastPlayedAt`, `dateAdded`) can be explicitly cleared to `null`.
+  - Fixed `LibraryViewSheet` crashing when a previously selected vibe folder was deleted, and ensured tapping Reset visibly resets both folder dropdowns.
+  - Added `UIBackgroundModes` (`audio`) and `NSPhotoLibraryUsageDescription` to iOS `Info.plist`, validated all four keystore properties in `android/app/build.gradle.kts`, and removed deprecated Jetifier flag.
+- **Rhythm Mode, Playlists, Lyrics, Sleep Timer & UI polish:**
+  - Wired live per-frame hold state into `RhythmTilePainter` so held notes stay pinned, shrink smoothly, and render live beams/coronas/sparks; ignored taps while paused; stopped silently overriding `realVisualizerEnabled` on screen open; synced the game clock to mid-song positions on start; and tied `WakelockPlus` to active playback in Rhythm Mode and Full-Screen Visualizer.
+  - Made playlist cover updates atomic with versioned filenames (fixing stale image cache and pre-copy deletion), added broken-cover fallbacks, protected auto-generated vibe playlists from manual add/remove/reorder, stopped Vibe Blender from overwriting existing playlists with the same name, regenerated vibe playlists and pruned queued tracks after deletions or library source changes, and disposed dialog controllers cleanly.
+  - Added `[offset:]` LRC tag support, live track-following, and active-line auto-scrolling in `LyricsSheet`; added `H:MM:SS` duration formatting for hour-long tracks across Now Playing, Lyrics, and song tiles.
+  - Anchored `SleepTimerController` to wall-clock time, supported `RepeatMode.one` with "Finish current track", allowed toggling "Finish current track" on an active timer, and fixed the `"Pausing in when this track ends"` wording.
+  - Restored live audio preview while dragging Equalizer sliders without writing to SQLite mid-drag, fixed volume-gesture async races in `NowPlayingGestureArea`, added cancel/tap-to-seek handling and live scrub time preview on visualizer seek bars, added automatic 6 AM / 7 PM adaptive dark-mode transitions, prevented blank tag titles, normalized artist casing/unknowns in Discovery and Listening Insights, and improved `onPrimary` contrast for light custom theme seeds.
+
+### Performance
+- **LRU artwork cache (`ArtworkCacheService`):** Replaced stateless `QueryArtworkWidget` calls with a bounded LRU bitmap + miss cache with in-flight deduplication and tiered resolutions (160px thumbnails, 512px Now Playing art) while preserving rounded-square clipping.
+- **60fps visualizer & painter optimization:** Drove `WaveVisualizer` via `CustomPainter(repaint: ...)` instead of 60fps `setState`, deduplicated ~20Hz capture frames at 60Hz, batched glow blur passes into a single `Path` per frame across bar/mirror/radial/particle painters, precomputed accent colors, and removed the offscreen `Opacity` `saveLayer` in `MiniPlayer`.
+- **SQLite indexes, WAL mode & batched writes (schema v21):** Added secondary indexes on hot query/join columns, enabled SQLite WAL mode, eliminated N+1 queries in `allManualPlaylistsWithSongs`, skipped redundant auto-playlist rewrites, and batched multi-song playlist adds, vibe tagging, and library removals.
+
 ## 1.15.0 — 2026-11-08
 
 ### Added

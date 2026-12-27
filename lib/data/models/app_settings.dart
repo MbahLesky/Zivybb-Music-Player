@@ -361,7 +361,7 @@ class AppSettings {
     this.visualizerColorHex = '#673AB7',
     this.themeStyleName = 'aurora',
     this.crossfadeEnabled = false,
-    this.crossfadeDuration = const Duration(seconds: 15),
+    this.crossfadeDuration = const Duration(seconds: 3),
     this.currentEqualizerPresetId,
     this.visualizerStyle = VisualizerStyle.bars,
     this.showAlbumArtInMiniPlayer = true,

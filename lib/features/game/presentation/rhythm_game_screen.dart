@@ -10,6 +10,7 @@ import '../../../core/theme/app_gradients.dart';
 import '../../../data/models/app_settings.dart';
 import '../../../data/models/song.dart';
 import '../../../data/repositories/game_score_repository.dart';
+import '../../../data/repositories/song_repository.dart';
 import '../../../shared/widgets/song_artwork.dart';
 import '../../playback/application/playback_controller.dart';
 import '../../settings/application/settings_controller.dart';
@@ -60,24 +61,19 @@ class _RhythmGameScreenState extends ConsumerState<RhythmGameScreen> {
   @override
   void initState() {
     super.initState();
-    // The player is looking at the screen and tapping, not touching the
-    // system's idle timer.
-    WakelockPlus.enable();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _ensureRealAudioIfSupported();
-    });
-  }
-
-  Future<void> _ensureRealAudioIfSupported() async {
-    if (!ref.read(audioVisualizerServiceProvider).isSupported) return;
-    final settings =
-        ref.read(settingsStreamProvider).value ?? const AppSettings();
-    if (!settings.realVisualizerEnabled) {
-      await ref
-          .read(settingsControllerProvider.notifier)
-          .setRealVisualizerEnabled(true);
-    }
+    // Keep the screen awake only while music is actively playing so pausing
+    // lets the display sleep normally.
+    ref.listenManual<bool>(
+      playbackControllerProvider.select((state) => state.isPlaying),
+      (_, isPlaying) {
+        if (isPlaying) {
+          WakelockPlus.enable();
+        } else {
+          WakelockPlus.disable();
+        }
+      },
+      fireImmediately: true,
+    );
   }
 
   @override
@@ -91,9 +87,12 @@ class _RhythmGameScreenState extends ConsumerState<RhythmGameScreen> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final song = ref.watch(
+    final queuedSong = ref.watch(
       playbackControllerProvider.select((state) => state.currentSong),
     );
+    final song = queuedSong == null
+        ? null
+        : ref.watch(songStreamProvider(queuedSong.id)).value ?? queuedSong;
     final difficulty = ref.watch(rhythmDifficultyProvider);
     final isFullScreen = ref.watch(rhythmFullScreenProvider);
 
@@ -596,6 +595,7 @@ class _TileFieldState extends ConsumerState<_TileField>
         position,
         speed: ref.read(playbackControllerProvider).speed,
       ),
+      fireImmediately: true,
     );
 
     ref.listenManual<bool>(
@@ -681,9 +681,10 @@ class _TileFieldState extends ConsumerState<_TileField>
       difficulty: _difficulty,
     );
     _clock.reset();
-    // Seeded from where the track actually is, not from zero: the clock
-    // resyncs to the real position within a frame or two, and a cursor left
-    // at zero would then be asked for every beat since the start of the song.
+    final playback = ref.read(playbackControllerProvider);
+    _clock.sync(playback.position, speed: playback.speed);
+    // Seeded from where the track actually is, not from zero: a cursor left
+    // at zero would emit every beat since the start of the song on entry.
     _simulatedCursor = _clock.audioPosition;
     _lastSimulatedPosition = null;
     widget.run.value = const RunScore();
@@ -910,6 +911,9 @@ class _TileFieldState extends ConsumerState<_TileField>
   }
 
   void _onPointerDown(int pointerId, Offset localPosition, Size size) {
+    // Ignore taps while paused so touching the frozen board can't penalize the
+    // player's combo or score stray misses.
+    if (!_clock.isRunning) return;
     if (size.width <= 0 || size.height <= 0) return;
     final lane = (localPosition.dx / (size.width / _laneCount)).floor().clamp(
       0,
@@ -1083,6 +1087,34 @@ class _TileFieldState extends ConsumerState<_TileField>
     _judgement.value = (judgement: judgement, atMs: _clock.nowMs);
   }
 
+  /// Builds live [ActiveHoldInfo] entries on every painter frame so held tiles
+  /// stay pinned at the hit line and shrink smoothly as the hold progresses.
+  Map<int, ActiveHoldInfo> _buildActiveHolds(double hitLineY, double now) {
+    if (_activeHolds.isEmpty) return const {};
+    final result = <int, ActiveHoldInfo>{};
+    for (final hold in _activeHolds.values) {
+      final elapsed = (now - hold.startMs).clamp(0.0, hold.totalHoldMs);
+      final progress = hold.totalHoldMs > 0
+          ? (elapsed / hold.totalHoldMs).clamp(0.0, 1.0)
+          : 1.0;
+      final initialLength = TileGeometry.lengthPx(
+        sustain: hold.tile.sustain,
+        travelMs: hold.tile.travelMs,
+        hitLineY: hitLineY,
+        level: hold.tile.level,
+      );
+      final tailY = (hitLineY - initialLength) + (initialLength * progress);
+      result[hold.tile.id] = ActiveHoldInfo(
+        tileId: hold.tile.id,
+        lane: hold.lane,
+        progress: progress,
+        tailY: tailY,
+        headY: hitLineY,
+      );
+    }
+    return result;
+  }
+
   @override
   Widget build(BuildContext context) {
     final color = ref.watch(visualizerColorProvider);
@@ -1095,29 +1127,6 @@ class _TileFieldState extends ConsumerState<_TileField>
         final size = Size(constraints.maxWidth, constraints.maxHeight);
         final hitLineY = size.height * _hitLineFraction;
         _lastHitLineY = hitLineY;
-        final now = _clock.nowMs;
-
-        final activeHoldInfos = <int, ActiveHoldInfo>{};
-        for (final hold in _activeHolds.values) {
-          final elapsed = (now - hold.startMs).clamp(0.0, hold.totalHoldMs);
-          final progress = hold.totalHoldMs > 0
-              ? (elapsed / hold.totalHoldMs).clamp(0.0, 1.0)
-              : 1.0;
-          final initialLength = TileGeometry.lengthPx(
-            sustain: hold.tile.sustain,
-            travelMs: hold.tile.travelMs,
-            hitLineY: hitLineY,
-            level: hold.tile.level,
-          );
-          final tailY = (hitLineY - initialLength) + (initialLength * progress);
-          activeHoldInfos[hold.tile.id] = ActiveHoldInfo(
-            tileId: hold.tile.id,
-            lane: hold.lane,
-            progress: progress,
-            tailY: tailY,
-            headY: hitLineY,
-          );
-        }
 
         return RepaintBoundary(
           child: Listener(
@@ -1140,7 +1149,7 @@ class _TileFieldState extends ConsumerState<_TileField>
                     hitLineFraction: _hitLineFraction,
                     flashes: _flashes,
                     hitEffects: _hitEffects,
-                    activeHolds: activeHoldInfos,
+                    activeHoldsBuilder: _buildActiveHolds,
                     repaint: _repaint,
                   ),
                 ),
@@ -1338,17 +1347,15 @@ class _BottomTransportControls extends ConsumerWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                if (song.artist.isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    song.artist,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: Colors.white70,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                const SizedBox(height: 2),
+                Text(
+                  song.displayArtist,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: Colors.white70,
                   ),
-                ],
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ],
             ),
           ),

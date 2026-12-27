@@ -45,6 +45,10 @@ class ParsedLyrics {
 }
 
 final _lrcTagRegex = RegExp(r'\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]');
+final _offsetTagRegex = RegExp(
+  r'^\s*\[offset:\s*([+-]?\d+)\s*\]\s*$',
+  caseSensitive: false,
+);
 final _metadataTagRegex = RegExp(
   r'^\s*\[(ar|ti|al|au|by|length|offset|re|ve):.*\]\s*$',
   caseSensitive: false,
@@ -58,8 +62,14 @@ ParsedLyrics parseLyrics(String raw) {
 
   final timedLines = <LyricLine>[];
   final plainLines = <LyricLine>[];
+  var offsetMs = 0;
 
   for (final rawLine in trimmed.split(RegExp(r'\r?\n'))) {
+    final offsetMatch = _offsetTagRegex.firstMatch(rawLine);
+    if (offsetMatch != null) {
+      offsetMs = int.tryParse(offsetMatch.group(1)!) ?? 0;
+      continue;
+    }
     if (_metadataTagRegex.hasMatch(rawLine)) continue;
     final matches = _lrcTagRegex.allMatches(rawLine).toList();
     if (matches.isNotEmpty) {
@@ -96,8 +106,23 @@ ParsedLyrics parseLyrics(String raw) {
   }
 
   if (timedLines.isNotEmpty) {
-    timedLines.sort((a, b) => a.timestamp!.compareTo(b.timestamp!));
-    return ParsedLyrics(lines: List.unmodifiable(timedLines), isSynced: true);
+    final adjusted = offsetMs == 0
+        ? timedLines
+        : [
+            for (final line in timedLines)
+              LyricLine(
+                text: line.text,
+                // Per the LRC specification, a positive `[offset:+ms]` shifts
+                // lyrics earlier (subtracts from line timestamps); negative
+                // delays them. Clamped at zero so timestamps stay non-negative.
+                timestamp: Duration(
+                  milliseconds: (line.timestamp!.inMilliseconds - offsetMs)
+                      .clamp(0, 1 << 50),
+                ),
+              ),
+          ];
+    adjusted.sort((a, b) => a.timestamp!.compareTo(b.timestamp!));
+    return ParsedLyrics(lines: List.unmodifiable(adjusted), isSynced: true);
   }
 
   return ParsedLyrics(lines: List.unmodifiable(plainLines), isSynced: false);

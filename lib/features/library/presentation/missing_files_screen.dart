@@ -7,6 +7,7 @@ import '../../../shared/widgets/app_bar_icon_action.dart';
 import '../../../shared/widgets/gradient_app_bar.dart';
 import '../../../shared/widgets/mini_player.dart';
 import '../../playback/application/playback_controller.dart';
+import '../../playlists/application/vibe_playlist_generator.dart';
 import '../../settings/application/settings_controller.dart';
 
 /// Surfaces songs whose files could not be found, with the option to
@@ -27,9 +28,26 @@ class _MissingFilesScreenState extends ConsumerState<MissingFilesScreen> {
     try {
       final includeVideos =
           ref.read(settingsStreamProvider).value?.includeVideos ?? false;
-      await ref
+      final relinked = await ref
           .read(missingFileServiceProvider)
           .autoRelinkAll(includeVideos: includeVideos);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              relinked == 0
+                  ? 'No relocated matches found.'
+                  : 'Relinked $relinked ${relinked == 1 ? 'track' : 'tracks'}.',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Scan failed: $e')));
+      }
     } finally {
       if (mounted) setState(() => _scanning = false);
     }
@@ -86,6 +104,9 @@ class _MissingFilesScreenState extends ConsumerState<MissingFilesScreen> {
                     await ref
                         .read(songRepositoryProvider)
                         .deleteFromLibrary(song.id);
+                    await ref
+                        .read(vibePlaylistGeneratorProvider)
+                        .regenerateAll();
                     await ref
                         .read(playbackControllerProvider.notifier)
                         .removeSongById(song.id);

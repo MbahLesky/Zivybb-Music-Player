@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/services/audio_player_service.dart';
 import 'playback_controller.dart';
 
 /// Preset durations offered in the sleep-timer picker.
@@ -36,7 +37,9 @@ class SleepTimerState {
 /// pauses rather than stops so resuming picks up exactly where it left off.
 class SleepTimerController extends Notifier<SleepTimerState> {
   Timer? _ticker;
-  ProviderSubscription<(int?, bool)>? _trackEndSubscription;
+  DateTime? _endTime;
+  ProviderSubscription<(int?, bool, RepeatMode, Duration, Duration)>?
+  _trackEndSubscription;
 
   @override
   SleepTimerState build() {
@@ -51,6 +54,7 @@ class SleepTimerController extends Notifier<SleepTimerState> {
     _ticker?.cancel();
     _trackEndSubscription?.close();
     _trackEndSubscription = null;
+    _endTime = DateTime.now().add(duration);
     state = SleepTimerState(
       remaining: duration,
       finishCurrentTrack: finishCurrentTrack,
@@ -58,22 +62,39 @@ class SleepTimerController extends Notifier<SleepTimerState> {
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
   }
 
+  /// Updates the "finish current track" option on an already-armed timer.
+  void setFinishCurrentTrack(bool finishCurrentTrack) {
+    if (!state.isActive) return;
+    if (!finishCurrentTrack && state.remaining == Duration.zero) {
+      // Already past the deadline waiting for track end; pause immediately.
+      ref.read(playbackControllerProvider.notifier).pause();
+      cancel();
+      return;
+    }
+    state = SleepTimerState(
+      remaining: state.remaining,
+      finishCurrentTrack: finishCurrentTrack,
+    );
+  }
+
   void cancel() {
     _ticker?.cancel();
     _ticker = null;
+    _endTime = null;
     _trackEndSubscription?.close();
     _trackEndSubscription = null;
     state = const SleepTimerState();
   }
 
   void _tick() {
-    final remaining = state.remaining;
-    if (remaining == null) {
+    final endTime = _endTime;
+    if (endTime == null || state.remaining == null) {
       cancel();
       return;
     }
 
-    final next = remaining - const Duration(seconds: 1);
+    // Wall-clock deadline prevents drift when Android Doze throttles timers.
+    final next = endTime.difference(DateTime.now());
     if (next > Duration.zero) {
       state = SleepTimerState(
         remaining: next,
@@ -92,24 +113,41 @@ class SleepTimerController extends Notifier<SleepTimerState> {
 
   /// Holds the timer at zero and waits for the track to end, then pauses.
   ///
-  /// "Ended" is detected by the queue index moving on rather than by a
-  /// processing-state event, since gapless and crossfade transitions both
-  /// roll straight into the next track without ever reporting completion.
+  /// "Ended" is detected by the queue index moving on (for gapless/crossfade
+  /// transitions) or by the playhead wrapping from near the end back to the
+  /// start under [RepeatMode.one].
   void _pauseAfterCurrentTrack() {
     _ticker?.cancel();
     _ticker = null;
+    _endTime = null;
     state = const SleepTimerState(
       remaining: Duration.zero,
       finishCurrentTrack: true,
     );
 
-    final startingIndex = ref.read(playbackControllerProvider).currentIndex;
+    final initial = ref.read(playbackControllerProvider);
+    if (!initial.isPlaying) {
+      cancel();
+      return;
+    }
+    final startingIndex = initial.currentIndex;
     _trackEndSubscription?.close();
     _trackEndSubscription = ref.listen(
-      playbackControllerProvider.select((s) => (s.currentIndex, s.isPlaying)),
+      playbackControllerProvider.select(
+        (s) =>
+            (s.currentIndex, s.isPlaying, s.repeatMode, s.position, s.duration),
+      ),
       (previous, next) {
-        final (currentIndex, isPlaying) = next;
-        if (currentIndex == startingIndex && isPlaying) return;
+        final (currentIndex, isPlaying, repeatMode, position, duration) = next;
+        final wrappedRepeatOne =
+            repeatMode == RepeatMode.one &&
+            previous != null &&
+            duration > const Duration(seconds: 5) &&
+            previous.$4 >= duration - const Duration(seconds: 4) &&
+            position < const Duration(seconds: 3);
+        if (currentIndex == startingIndex && isPlaying && !wrappedRepeatOne) {
+          return;
+        }
         ref.read(playbackControllerProvider.notifier).pause();
         cancel();
       },

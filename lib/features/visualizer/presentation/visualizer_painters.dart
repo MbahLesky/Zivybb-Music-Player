@@ -11,42 +11,50 @@ CustomPainter visualizerPainterFor({
   required List<double> amplitudes,
   required List<double> peaks,
   required Color color,
+  Listenable? repaint,
 }) {
   return switch (style) {
     VisualizerStyle.bars => BarsPainter(
       amplitudes: amplitudes,
       peaks: peaks,
       color: color,
+      repaint: repaint,
     ),
     VisualizerStyle.mirror => MirrorPainter(
       amplitudes: amplitudes,
       peaks: peaks,
       color: color,
+      repaint: repaint,
     ),
     VisualizerStyle.radial => RadialPainter(
       amplitudes: amplitudes,
       peaks: peaks,
       color: color,
+      repaint: repaint,
     ),
     VisualizerStyle.bloom => BloomPainter(
       amplitudes: amplitudes,
       peaks: peaks,
       color: color,
+      repaint: repaint,
     ),
     VisualizerStyle.particles => ParticlesPainter(
       amplitudes: amplitudes,
       peaks: peaks,
       color: color,
+      repaint: repaint,
     ),
     VisualizerStyle.line => LinePainter(
       amplitudes: amplitudes,
       peaks: peaks,
       color: color,
+      repaint: repaint,
     ),
     VisualizerStyle.ribbon => RibbonPainter(
       amplitudes: amplitudes,
       peaks: peaks,
       color: color,
+      repaint: repaint,
     ),
   };
 }
@@ -54,11 +62,12 @@ CustomPainter visualizerPainterFor({
 /// Shared plumbing: the amplitude data plus the palette derived from the
 /// user's chosen visualizer colour.
 abstract class _VisualizerPainter extends CustomPainter {
-  const _VisualizerPainter({
+  _VisualizerPainter({
     required this.amplitudes,
     required this.peaks,
     required this.color,
-  });
+    super.repaint,
+  }) : _accent = _computeAccent(color);
 
   final List<double> amplitudes;
 
@@ -67,9 +76,12 @@ abstract class _VisualizerPainter extends CustomPainter {
 
   final Color color;
 
-  /// The visualizer colour shifted round the hue wheel, giving each style a
-  /// two-tone gradient that still reads as the colour the user picked.
-  Color get _accent {
+  /// Precomputed two-tone accent colour shifted round the hue wheel so
+  /// painters never repeat `HSLColor.fromColor` conversions on every frame or
+  /// per bar.
+  final Color _accent;
+
+  static Color _computeAccent(Color color) {
     final hsl = HSLColor.fromColor(color);
     return hsl
         .withHue((hsl.hue + 42) % 360)
@@ -108,14 +120,16 @@ abstract class _VisualizerPainter extends CustomPainter {
 /// Classic level meter: rounded bars rising from the baseline, each with a
 /// peak cap that falls back more slowly than the bar itself.
 class BarsPainter extends _VisualizerPainter {
-  const BarsPainter({
+  BarsPainter({
     required super.amplitudes,
     required super.peaks,
     required super.color,
+    super.repaint,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (amplitudes.isEmpty) return;
     final slot = size.width / amplitudes.length;
     final barWidth = slot * 0.62;
     final radius = Radius.circular(barWidth / 2);
@@ -123,42 +137,50 @@ class BarsPainter extends _VisualizerPainter {
     final glow = glowPaint(fill, sigma: 7);
     final capPaint = Paint()..color = _accent.withValues(alpha: 0.9);
 
+    // Batch all bars into one Path so the Gaussian glow runs once per frame
+    // instead of once per bar (up to 96 blur passes saved per frame).
+    final barsPath = Path();
+    final capsPath = Path();
     for (var i = 0; i < amplitudes.length; i++) {
       final barHeight = math.max(amplitudes[i] * size.height, barWidth);
       final left = i * slot + (slot - barWidth) / 2;
-      final rect = RRect.fromRectAndRadius(
-        Rect.fromLTWH(left, size.height - barHeight, barWidth, barHeight),
-        radius,
+      barsPath.addRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(left, size.height - barHeight, barWidth, barHeight),
+          radius,
+        ),
       );
-      canvas.drawRRect(rect, glow);
-      canvas.drawRRect(rect, fill);
 
       final capY = size.height - peaks[i] * size.height;
       // Only worth drawing once the cap has separated from the bar.
       if (capY < size.height - barHeight - 2) {
-        canvas.drawRRect(
+        capsPath.addRRect(
           RRect.fromRectAndRadius(
             Rect.fromLTWH(left, capY, barWidth, 3),
             const Radius.circular(2),
           ),
-          capPaint,
         );
       }
     }
+    canvas.drawPath(barsPath, glow);
+    canvas.drawPath(barsPath, fill);
+    canvas.drawPath(capsPath, capPaint);
   }
 }
 
 /// Bars mirrored about the centre line, so quiet passages collapse to a
 /// hairline and loud ones bloom symmetrically outwards.
 class MirrorPainter extends _VisualizerPainter {
-  const MirrorPainter({
+  MirrorPainter({
     required super.amplitudes,
     required super.peaks,
     required super.color,
+    super.repaint,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (amplitudes.isEmpty) return;
     final slot = size.width / amplitudes.length;
     final barWidth = slot * 0.62;
     final radius = Radius.circular(barWidth / 2);
@@ -170,33 +192,38 @@ class MirrorPainter extends _VisualizerPainter {
       ]);
     final glow = glowPaint(fill, sigma: 8);
 
+    final barsPath = Path();
     for (var i = 0; i < amplitudes.length; i++) {
       final half = math.max(amplitudes[i] * centreY, barWidth / 2);
-      final rect = RRect.fromRectAndRadius(
-        Rect.fromLTWH(
-          i * slot + (slot - barWidth) / 2,
-          centreY - half,
-          barWidth,
-          half * 2,
+      barsPath.addRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(
+            i * slot + (slot - barWidth) / 2,
+            centreY - half,
+            barWidth,
+            half * 2,
+          ),
+          radius,
         ),
-        radius,
       );
-      canvas.drawRRect(rect, glow);
-      canvas.drawRRect(rect, fill);
     }
+    canvas.drawPath(barsPath, glow);
+    canvas.drawPath(barsPath, fill);
   }
 }
 
 /// Spokes radiating from a ring, with peak ticks floating beyond them.
 class RadialPainter extends _VisualizerPainter {
-  const RadialPainter({
+  RadialPainter({
     required super.amplitudes,
     required super.peaks,
     required super.color,
+    super.repaint,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (amplitudes.isEmpty) return;
     final centre = size.center(Offset.zero);
     final maxRadius = size.shortestSide / 2;
     final inner = maxRadius * 0.38;
@@ -204,6 +231,7 @@ class RadialPainter extends _VisualizerPainter {
 
     final spoke = Paint()
       ..shader = radialShader(centre, maxRadius)
+      ..style = PaintingStyle.stroke
       ..strokeWidth = math.max(size.shortestSide / amplitudes.length * 0.5, 2)
       ..strokeCap = StrokeCap.round;
     final glow = glowPaint(spoke, sigma: 6);
@@ -211,9 +239,12 @@ class RadialPainter extends _VisualizerPainter {
       ..color = color.withValues(alpha: 0.28)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.5;
+    final peakPaint = Paint()..color = _accent.withValues(alpha: 0.85);
 
     canvas.drawCircle(centre, inner, ring);
 
+    final spokesPath = Path();
+    final peaksPath = Path();
     for (var i = 0; i < amplitudes.length; i++) {
       // Start at the top and go clockwise, so the loudest low frequencies
       // sit where the eye lands first.
@@ -221,32 +252,35 @@ class RadialPainter extends _VisualizerPainter {
       final direction = Offset(math.cos(angle), math.sin(angle));
       final start = centre + direction * inner;
       final end = centre + direction * (inner + amplitudes[i] * span);
-      canvas.drawLine(start, end, glow);
-      canvas.drawLine(start, end, spoke);
+      spokesPath
+        ..moveTo(start.dx, start.dy)
+        ..lineTo(end.dx, end.dy);
 
       final peakAt = inner + peaks[i] * span;
       if (peakAt > inner + amplitudes[i] * span + 4) {
-        canvas.drawCircle(
-          centre + direction * peakAt,
-          1.6,
-          Paint()..color = _accent.withValues(alpha: 0.85),
-        );
+        final pt = centre + direction * peakAt;
+        peaksPath.addOval(Rect.fromCircle(center: pt, radius: 1.6));
       }
     }
+    canvas.drawPath(spokesPath, glow);
+    canvas.drawPath(spokesPath, spoke);
+    canvas.drawPath(peaksPath, peakPaint);
   }
 }
 
 /// A closed blob whose radius follows the spectrum — the whole shape
 /// breathes with the track rather than resolving into discrete bars.
 class BloomPainter extends _VisualizerPainter {
-  const BloomPainter({
+  BloomPainter({
     required super.amplitudes,
     required super.peaks,
     required super.color,
+    super.repaint,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (amplitudes.isEmpty) return;
     final centre = size.center(Offset.zero);
     final maxRadius = size.shortestSide / 2;
     final inner = maxRadius * 0.34;
@@ -293,17 +327,25 @@ class BloomPainter extends _VisualizerPainter {
 
 /// Dots orbiting a ring, swelling and brightening with their band.
 class ParticlesPainter extends _VisualizerPainter {
-  const ParticlesPainter({
+  ParticlesPainter({
     required super.amplitudes,
     required super.peaks,
     required super.color,
+    super.repaint,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (amplitudes.isEmpty) return;
     final centre = size.center(Offset.zero);
-    final ringRadius = size.shortestSide / 2 * 0.62;
-    final maxOffset = size.shortestSide / 2 * 0.3;
+    final maxRadius = size.shortestSide / 2;
+    final ringRadius = maxRadius * 0.62;
+    final maxOffset = maxRadius * 0.3;
+
+    // Single batched glow pass instead of one MaskFilter.blur per particle.
+    final glowPath = Path();
+    final positions = List<Offset>.filled(amplitudes.length, Offset.zero);
+    final radii = List<double>.filled(amplitudes.length, 0);
 
     for (var i = 0; i < amplitudes.length; i++) {
       final angle = 2 * math.pi * i / amplitudes.length - math.pi / 2;
@@ -311,28 +353,41 @@ class ParticlesPainter extends _VisualizerPainter {
       final position =
           centre + direction * (ringRadius + amplitudes[i] * maxOffset);
       final radius = 1.5 + amplitudes[i] * 7;
-      final paint = Paint()
-        ..color = Color.lerp(
-          color,
-          _accent,
-          amplitudes[i],
-        )!.withValues(alpha: 0.35 + amplitudes[i] * 0.65);
-      canvas.drawCircle(position, radius * 2.2, glowPaint(paint, sigma: 6));
-      canvas.drawCircle(position, radius, paint);
+      positions[i] = position;
+      radii[i] = radius;
+      glowPath.addOval(Rect.fromCircle(center: position, radius: radius * 2.2));
+    }
+
+    final glow = Paint()
+      ..shader = radialShader(centre, maxRadius)
+      ..color = color.withValues(alpha: 0.4)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6);
+    canvas.drawPath(glowPath, glow);
+
+    final dotPaint = Paint();
+    for (var i = 0; i < amplitudes.length; i++) {
+      dotPaint.color = Color.lerp(
+        color,
+        _accent,
+        amplitudes[i],
+      )!.withValues(alpha: 0.35 + amplitudes[i] * 0.65);
+      canvas.drawCircle(positions[i], radii[i], dotPaint);
     }
   }
 }
 
 /// A single smoothed curve through the spectrum, filled beneath.
 class LinePainter extends _VisualizerPainter {
-  const LinePainter({
+  LinePainter({
     required super.amplitudes,
     required super.peaks,
     required super.color,
+    super.repaint,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (amplitudes.isEmpty) return;
     final points = _curvePoints(amplitudes, size);
     final stroke = Path();
     _appendSmoothed(stroke, points);
@@ -368,14 +423,16 @@ class LinePainter extends _VisualizerPainter {
 /// Two mirrored curves enclosing a filled band — a ribbon that pinches in
 /// quiet passages and swells in loud ones.
 class RibbonPainter extends _VisualizerPainter {
-  const RibbonPainter({
+  RibbonPainter({
     required super.amplitudes,
     required super.peaks,
     required super.color,
+    super.repaint,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (amplitudes.isEmpty) return;
     final centreY = size.height / 2;
     final upper = <Offset>[];
     final lower = <Offset>[];

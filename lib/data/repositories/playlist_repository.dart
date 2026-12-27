@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -205,24 +206,35 @@ class PlaylistRepository {
   /// revoked by the OS) into a durable app-owned directory and stores that
   /// stable path as the playlist's cover — mirrors the pattern
   /// `BackupRepository` uses for backup files.
+  ///
+  /// Writes to a fresh versioned filename before removing the previous cover so
+  /// (1) a failed copy never destroys the old cover and (2) Flutter's
+  /// [ImageCache] (keyed by file path) immediately displays the new image.
   Future<void> setCoverImage(String playlistId, String sourceImagePath) async {
     final coversDir = await _coversDirectory();
-    // Clear out any previous cover for this playlist first — the extension
-    // may differ from the new one, so a plain overwrite wouldn't remove it.
-    await for (final entity in coversDir.list()) {
-      if (entity is File &&
-          p.basenameWithoutExtension(entity.path) == playlistId) {
-        await entity.delete();
-      }
-    }
-
     final extension = p.extension(sourceImagePath);
-    final destination = File(p.join(coversDir.path, '$playlistId$extension'));
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+    final destination = File(
+      p.join(coversDir.path, '${playlistId}_$stamp$extension'),
+    );
     await File(sourceImagePath).copy(destination.path);
 
     await (_database.update(_database.playlists)
           ..where((t) => t.id.equals(playlistId)))
         .write(PlaylistsCompanion(coverImagePath: Value(destination.path)));
+
+    // Clean up older cover files for this playlist now that the new file is
+    // durably saved and referenced in SQLite.
+    await for (final entity in coversDir.list()) {
+      if (entity is File && entity.path != destination.path) {
+        final stem = p.basenameWithoutExtension(entity.path);
+        if (stem == playlistId || stem.startsWith('${playlistId}_')) {
+          try {
+            await entity.delete();
+          } catch (_) {}
+        }
+      }
+    }
   }
 
   Future<Directory> _coversDirectory() async {
@@ -244,6 +256,30 @@ class PlaylistRepository {
           ),
           mode: InsertMode.insertOrIgnore,
         );
+  }
+
+  /// Appends multiple [songIds] to [playlistId] in a single transaction/batch,
+  /// preserving order and ignoring songs already in the playlist.
+  Future<void> addSongs(String playlistId, Iterable<String> songIds) async {
+    final unique = <String>[];
+    final seen = <String>{};
+    for (final songId in songIds) {
+      if (seen.add(songId)) unique.add(songId);
+    }
+    if (unique.isEmpty) return;
+    await _database.transaction(() async {
+      final startPos = await _nextPosition(playlistId);
+      await _database.batch((batch) {
+        batch.insertAll(_database.playlistSongs, [
+          for (var i = 0; i < unique.length; i++)
+            PlaylistSongsCompanion.insert(
+              playlistId: playlistId,
+              songId: unique[i],
+              position: startPos + i,
+            ),
+        ], mode: InsertMode.insertOrIgnore);
+      });
+    });
   }
 
   Future<void> removeSong(String playlistId, String songId) {
@@ -280,15 +316,24 @@ class PlaylistRepository {
               ..where((t) => t.sourceVibeTagId.equals(sourceVibeTagId)))
             .getSingleOrNull();
     if (existing != null) {
-      await (_database.delete(
-        _database.playlists,
-      )..where((t) => t.id.equals(existing.id))).go();
+      await _database.transaction(() async {
+        // Explicit membership delete for databases created before FK cascades.
+        await (_database.delete(
+          _database.playlistSongs,
+        )..where((t) => t.playlistId.equals(existing.id))).go();
+        await (_database.delete(
+          _database.playlists,
+        )..where((t) => t.id.equals(existing.id))).go();
+      });
     }
   }
 
   /// Replaces an auto-generated playlist's membership to match [songIds]
   /// exactly, creating the playlist if needed and removing it if [songIds]
   /// is empty (SRS F-4.2: auto-generated vibe playlists).
+  ///
+  /// Skips rewriting the database when the existing playlist already has the
+  /// same name and ordered song IDs, avoiding pointless UI stream churn.
   Future<void> replaceAutoPlaylistSongs({
     required String sourceVibeTagId,
     required String name,
@@ -305,12 +350,27 @@ class PlaylistRepository {
       }
 
       if (existing != null && songIds.isEmpty) {
-        // No songs left with this tag: drop the auto playlist entirely
-        // (playlist_songs cascade-deletes with it).
+        // No songs left with this tag: drop membership rows explicitly (for
+        // pre-FK databases) and remove the auto playlist.
+        await (_database.delete(
+          _database.playlistSongs,
+        )..where((t) => t.playlistId.equals(existing.id))).go();
         await (_database.delete(
           _database.playlists,
         )..where((t) => t.id.equals(existing.id))).go();
         return;
+      }
+
+      if (existing != null && existing.name == name) {
+        final currentSongIds =
+            await (_database.select(_database.playlistSongs)
+                  ..where((t) => t.playlistId.equals(existing.id))
+                  ..orderBy([(t) => OrderingTerm.asc(t.position)]))
+                .map((row) => row.songId)
+                .get();
+        if (listEquals(currentSongIds, songIds)) {
+          return;
+        }
       }
 
       final playlistId = existing?.id ?? _uuid.v4();
@@ -326,7 +386,7 @@ class PlaylistRepository {
                 sourceVibeTagId: Value(sourceVibeTagId),
               ),
             );
-      } else {
+      } else if (existing.name != name) {
         await (_database.update(_database.playlists)
               ..where((t) => t.id.equals(playlistId)))
             .write(PlaylistsCompanion(name: Value(name)));
@@ -351,20 +411,52 @@ class PlaylistRepository {
 
   /// One-off (non-reactive) fetch of manually created playlists (excludes
   /// auto-generated vibe playlists, which regenerate themselves), used by
-  /// `BackupRepository`.
+  /// `BackupRepository`. Uses a single joined query to avoid N+1 reads.
   Future<List<PlaylistWithSongs>> allManualPlaylistsWithSongs() async {
-    final query = _database.select(_database.playlists)
-      ..where((t) => t.isAutoGenerated.equals(false));
-    final rows = await query.get();
+    final query =
+        _database.select(_database.playlists).join([
+            leftOuterJoin(
+              _database.playlistSongs,
+              _database.playlistSongs.playlistId.equalsExp(
+                _database.playlists.id,
+              ),
+            ),
+            leftOuterJoin(
+              _database.songs,
+              _database.songs.id.equalsExp(_database.playlistSongs.songId),
+            ),
+          ])
+          ..where(_database.playlists.isAutoGenerated.equals(false))
+          ..orderBy([
+            OrderingTerm.asc(_database.playlists.createdAt),
+            OrderingTerm.asc(_database.playlistSongs.position),
+          ]);
 
-    final result = <PlaylistWithSongs>[];
+    final rows = await query.get();
+    final playlistsById = <String, Playlist>{};
+    final songsByPlaylistId = <String, List<Song>>{};
     for (final row in rows) {
-      final songs = await _songsForPlaylist(row.id);
-      result.add(
-        PlaylistWithSongs(playlist: Playlist.fromRow(row), songs: songs),
+      final playlistRow = row.readTable(_database.playlists);
+      playlistsById.putIfAbsent(
+        playlistRow.id,
+        () => Playlist.fromRow(playlistRow),
       );
+      final songList = songsByPlaylistId.putIfAbsent(
+        playlistRow.id,
+        () => <Song>[],
+      );
+      if (row.readTableOrNull(_database.songs) case final songRow?) {
+        songList.add(Song.fromRow(songRow));
+      }
     }
-    return result;
+
+    return [
+      for (final entry in playlistsById.entries)
+        PlaylistWithSongs(
+          playlist: entry.value,
+          songs: List.unmodifiable(songsByPlaylistId[entry.key] ?? const []),
+        ),
+    ];
   }
 
   Future<int> _nextPosition(String playlistId) async {
@@ -374,23 +466,6 @@ class PlaylistRepository {
       ..where(_database.playlistSongs.playlistId.equals(playlistId));
     final row = await query.getSingleOrNull();
     return (row?.read(maxPosition) ?? -1) + 1;
-  }
-
-  Future<List<Song>> _songsForPlaylist(String playlistId) async {
-    final query =
-        _database.select(_database.playlistSongs).join([
-            innerJoin(
-              _database.songs,
-              _database.songs.id.equalsExp(_database.playlistSongs.songId),
-            ),
-          ])
-          ..where(_database.playlistSongs.playlistId.equals(playlistId))
-          ..orderBy([OrderingTerm.asc(_database.playlistSongs.position)]);
-
-    final rows = await query.get();
-    return rows
-        .map((row) => Song.fromRow(row.readTable(_database.songs)))
-        .toList(growable: false);
   }
 }
 

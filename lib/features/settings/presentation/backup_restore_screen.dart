@@ -28,6 +28,17 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
     setState(() => _busy = true);
     try {
       await ref.read(backupRepositoryProvider).createBackup();
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Backup created.')));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Failed to create backup: $e')));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -66,16 +77,66 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
           context,
         ).showSnackBar(const SnackBar(content: Text('Backup restored.')));
       }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Failed to restore backup: $e')));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _restoreFromFile() async {
-    final files = await FilePicker.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['json'],
+  Future<void> _deleteBackup(BackupEntry entry) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete backup?'),
+        content: Text(
+          'Delete the backup from ${_formatTimestamp(entry.createdAt)}? '
+          'This cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
     );
+    if (confirmed != true) return;
+
+    try {
+      await ref.read(backupRepositoryProvider).deleteBackup(entry.id);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Failed to delete backup: $e')));
+      }
+    }
+  }
+
+  Future<void> _restoreFromFile() async {
+    final List<PlatformFile> files;
+    try {
+      files = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['json'],
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not open file picker: $e')),
+        );
+      }
+      return;
+    }
     if (files.isEmpty) return;
 
     final selected = files.first;
@@ -202,9 +263,7 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
                             tooltip: 'Delete backup',
                             onPressed: _busy
                                 ? null
-                                : () => ref
-                                      .read(backupRepositoryProvider)
-                                      .deleteBackup(entry.id),
+                                : () => _deleteBackup(entry),
                           ),
                         ],
                       ),
@@ -236,12 +295,18 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
       );
       return;
     }
-    await SharePlus.instance.share(
-      ShareParams(
-        files: [XFile(entry.filePath, mimeType: 'application/json')],
-        subject: 'Zivybb backup ${_formatTimestamp(entry.createdAt)}',
-      ),
-    );
+    try {
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(entry.filePath, mimeType: 'application/json')],
+          subject: 'Zivybb backup ${_formatTimestamp(entry.createdAt)}',
+        ),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Failed to export backup: $e')),
+      );
+    }
   }
 
   String _formatTimestamp(DateTime dateTime) {

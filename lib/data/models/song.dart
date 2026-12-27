@@ -10,6 +10,8 @@ import '../datasources/app_database.dart';
 /// two would collide in the `songs` table.
 const videoSongIdPrefix = 'video:';
 
+const _unset = Object();
+
 /// A single local audio track in the user's library.
 @immutable
 class Song {
@@ -70,6 +72,37 @@ class Song {
   /// Custom or synchronized `.lrc` lyrics stored in Zivybb's cache.
   final String? lyrics;
 
+  static bool _isPlaceholder(String value, String kind) {
+    final lower = value.trim().toLowerCase();
+    return lower.isEmpty ||
+        lower == '<unknown>' ||
+        lower == 'unknown' ||
+        lower == 'unknown $kind';
+  }
+
+  /// Human-readable artist name, normalizing Android MediaStore's literal
+  /// `<unknown>` placeholder and blanks to `'Unknown Artist'`.
+  String get displayArtist =>
+      _isPlaceholder(artist, 'artist') ? 'Unknown Artist' : artist.trim();
+
+  /// Human-readable album name, normalizing `<unknown>` and blanks to
+  /// `'Unknown Album'`.
+  String get displayAlbum =>
+      _isPlaceholder(album, 'album') ? 'Unknown Album' : album.trim();
+
+  /// Concise secondary line (`Artist — Album`), omitting `<unknown>`
+  /// placeholders when the other field carries real metadata.
+  String get displaySubtitle {
+    final hasArtist = !_isPlaceholder(artist, 'artist');
+    final hasAlbum = !_isPlaceholder(album, 'album');
+    if (hasArtist && hasAlbum) return '${artist.trim()} — ${album.trim()}';
+    if (hasArtist) return artist.trim();
+    if (hasAlbum) return album.trim();
+    return 'Unknown Artist';
+  }
+
+  /// Pass nullable fields (`lastPlayedAt`, `dateAdded`, `lyrics`) to update or
+  /// clear them (including to `null`). Omit them to leave them unchanged.
   Song copyWith({
     String? title,
     String? artist,
@@ -77,9 +110,9 @@ class Song {
     bool? isLiked,
     bool? isMissing,
     int? playCount,
-    DateTime? lastPlayedAt,
-    DateTime? dateAdded,
-    String? lyrics,
+    Object? lastPlayedAt = _unset,
+    Object? dateAdded = _unset,
+    Object? lyrics = _unset,
   }) {
     return Song(
       id: id,
@@ -92,9 +125,13 @@ class Song {
       isLiked: isLiked ?? this.isLiked,
       isMissing: isMissing ?? this.isMissing,
       playCount: playCount ?? this.playCount,
-      lastPlayedAt: lastPlayedAt ?? this.lastPlayedAt,
-      dateAdded: dateAdded ?? this.dateAdded,
-      lyrics: lyrics ?? this.lyrics,
+      lastPlayedAt: identical(lastPlayedAt, _unset)
+          ? this.lastPlayedAt
+          : lastPlayedAt as DateTime?,
+      dateAdded: identical(dateAdded, _unset)
+          ? this.dateAdded
+          : dateAdded as DateTime?,
+      lyrics: identical(lyrics, _unset) ? this.lyrics : lyrics as String?,
     );
   }
 

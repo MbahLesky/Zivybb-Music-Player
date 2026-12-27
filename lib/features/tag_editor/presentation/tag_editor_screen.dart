@@ -29,6 +29,7 @@ class _TagEditorScreenState extends ConsumerState<TagEditorScreen> {
     text: widget.song.lyrics ?? '',
   );
   bool _saving = false;
+  String? _titleError;
 
   @override
   void dispose() {
@@ -40,19 +41,37 @@ class _TagEditorScreenState extends ConsumerState<TagEditorScreen> {
   }
 
   Future<void> _save() async {
-    setState(() => _saving = true);
+    final title = _titleController.text.trim();
+    if (title.isEmpty) {
+      setState(() => _titleError = 'Title cannot be empty');
+      return;
+    }
+    setState(() {
+      _titleError = null;
+      _saving = true;
+    });
     final rawLyrics = _lyricsController.text.trim();
-    await ref
-        .read(songRepositoryProvider)
-        .updateMetadata(
-          widget.song.id,
-          title: _titleController.text.trim(),
-          artist: _artistController.text.trim(),
-          album: _albumController.text.trim(),
-          lyrics: rawLyrics.isEmpty ? null : rawLyrics,
-          updateLyrics: true,
-        );
-    if (mounted) Navigator.of(context).pop();
+    try {
+      await ref
+          .read(songRepositoryProvider)
+          .updateMetadata(
+            widget.song.id,
+            title: title,
+            artist: _artistController.text.trim(),
+            album: _albumController.text.trim(),
+            lyrics: rawLyrics.isEmpty ? null : rawLyrics,
+            updateLyrics: true,
+          );
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Could not save tags: $e')));
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   @override
@@ -75,7 +94,13 @@ class _TagEditorScreenState extends ConsumerState<TagEditorScreen> {
         children: [
           TextField(
             controller: _titleController,
-            decoration: const InputDecoration(labelText: 'Title'),
+            onChanged: (_) {
+              if (_titleError != null) setState(() => _titleError = null);
+            },
+            decoration: InputDecoration(
+              labelText: 'Title',
+              errorText: _titleError,
+            ),
           ),
           const SizedBox(height: 16),
           TextField(

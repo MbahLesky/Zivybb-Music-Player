@@ -44,7 +44,7 @@ class DiscoveryController extends AsyncNotifier<List<Song>> {
       for (final song in candidates)
         if (song.playCount > 0 || song.isLiked)
           song.artist.trim().toLowerCase(),
-    }..remove('');
+    }..removeAll(const {'', 'unknown artist', '<unknown>'});
 
     final random = Random();
     if (familiarArtists.isNotEmpty) {

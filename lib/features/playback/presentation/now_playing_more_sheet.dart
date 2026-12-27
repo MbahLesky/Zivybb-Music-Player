@@ -35,6 +35,7 @@ class NowPlayingMoreSheet extends ConsumerWidget {
     super.key,
     required this.canRemoveFromPlaylist,
     this.showTransportExtras = false,
+    this.canSetRingtone = true,
   });
 
   final bool canRemoveFromPlaylist;
@@ -45,10 +46,15 @@ class NowPlayingMoreSheet extends ConsumerWidget {
   /// with duplicates of buttons already on view.
   final bool showTransportExtras;
 
+  /// False for video files and `content://` URIs that cannot be assigned as a
+  /// system ringtone via file copy.
+  final bool canSetRingtone;
+
   static Future<NowPlayingMoreAction?> show(
     BuildContext context, {
     required bool canRemoveFromPlaylist,
     bool showTransportExtras = false,
+    bool canSetRingtone = true,
   }) {
     return showModalBottomSheet<NowPlayingMoreAction>(
       context: context,
@@ -59,6 +65,7 @@ class NowPlayingMoreSheet extends ConsumerWidget {
       builder: (_) => NowPlayingMoreSheet(
         canRemoveFromPlaylist: canRemoveFromPlaylist,
         showTransportExtras: showTransportExtras,
+        canSetRingtone: canSetRingtone,
       ),
     );
   }
@@ -116,12 +123,13 @@ class NowPlayingMoreSheet extends ConsumerWidget {
               onTap: () =>
                   Navigator.of(context).pop(NowPlayingMoreAction.equalizer),
             ),
-            ListTile(
-              leading: const Icon(Icons.ring_volume),
-              title: const Text('Set as ringtone'),
-              onTap: () =>
-                  Navigator.of(context).pop(NowPlayingMoreAction.setRingtone),
-            ),
+            if (canSetRingtone)
+              ListTile(
+                leading: const Icon(Icons.ring_volume),
+                title: const Text('Set as ringtone'),
+                onTap: () =>
+                    Navigator.of(context).pop(NowPlayingMoreAction.setRingtone),
+              ),
             if (canRemoveFromPlaylist)
               ListTile(
                 leading: const Icon(Icons.playlist_remove),

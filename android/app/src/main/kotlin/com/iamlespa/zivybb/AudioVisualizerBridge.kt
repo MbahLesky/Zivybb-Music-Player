@@ -5,6 +5,7 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.max
@@ -163,19 +164,36 @@ class AudioVisualizerBridge(messenger: BinaryMessenger) :
         if (binCount <= FIRST_BIN) return
 
         val bands = DoubleArray(BAND_COUNT)
-        val usableBins = binCount - FIRST_BIN
+        val ratio = binCount.toDouble() / FIRST_BIN
+
+        fun binMagnitude(bin: Int): Double {
+            val safeBin = bin.coerceIn(FIRST_BIN, binCount - 1)
+            val real = fft[safeBin * 2].toInt()
+            val imaginary = fft[safeBin * 2 + 1].toInt()
+            return hypot(real.toDouble(), imaginary.toDouble())
+        }
 
         for (band in 0 until BAND_COUNT) {
-            // Log-spaced edges so bass occupies as many bands as treble.
-            val start = logBin(band, usableBins) + FIRST_BIN
-            val end = logBin(band + 1, usableBins) + FIRST_BIN
-            val last = max(start + 1, min(end, binCount))
+            // True geometric frequency edges from FIRST_BIN up to Nyquist so
+            // every octave spans the same number of bands (~4 bands/octave at
+            // 1024-sample FFT). Narrow low-end bands (< 1 bin wide) interpolate
+            // smoothly between adjacent bins instead of duplicating bin 2.
+            val startPos = FIRST_BIN * ratio.pow(band.toDouble() / BAND_COUNT)
+            val endPos = FIRST_BIN * ratio.pow((band + 1).toDouble() / BAND_COUNT)
 
             var peak = 0.0
-            for (bin in start until last) {
-                val real = fft[bin * 2].toInt()
-                val imaginary = fft[bin * 2 + 1].toInt()
-                peak = max(peak, hypot(real.toDouble(), imaginary.toDouble()))
+            if (endPos - startPos < 1.0) {
+                val center = (startPos + endPos) * 0.5
+                val lo = floor(center).toInt().coerceIn(FIRST_BIN, binCount - 1)
+                val hi = min(lo + 1, binCount - 1)
+                val frac = (center - lo).coerceIn(0.0, 1.0)
+                peak = binMagnitude(lo) * (1.0 - frac) + binMagnitude(hi) * frac
+            } else {
+                val start = floor(startPos).toInt().coerceIn(FIRST_BIN, binCount - 1)
+                val last = max(start + 1, min(floor(endPos).toInt(), binCount))
+                for (bin in start until last) {
+                    peak = max(peak, binMagnitude(bin))
+                }
             }
 
             // Magnitudes are roughly 0..128 per component. Gate out the 1-2 LSB
@@ -203,14 +221,5 @@ class AudioVisualizerBridge(messenger: BinaryMessenger) :
         }
 
         sink.success(bands.toList())
-    }
-
-    /** Bin index for the [band]th log-spaced edge across [usableBins]. */
-    private fun logBin(band: Int, usableBins: Int): Int {
-        val fraction = band.toDouble() / BAND_COUNT
-        // usableBins^fraction spreads edges geometrically from 1 to usableBins.
-        return (usableBins.toDouble().pow(fraction) - 1.0)
-            .coerceIn(0.0, (usableBins - 1).toDouble())
-            .toInt()
     }
 }

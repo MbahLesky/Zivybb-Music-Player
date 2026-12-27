@@ -42,23 +42,43 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      // Restored first, and from the cached library rather than a fresh
-      // device scan, so the mini player is back within a frame or two
-      // instead of after a full rescan.
-      await ref.read(playbackControllerProvider.notifier).restoreSession();
-      await ref.read(libraryControllerProvider.notifier).refresh();
-      // Strictly after the library scan's own permission prompt, and never
-      // from main(): permission_handler rejects a request made while another
-      // is still in flight, so firing this at startup raced the media prompt
-      // and was the request that tended to lose — leaving Android 13+ with no
-      // permission to post the playback notification and no second ask.
-      await _requestNotificationPermission();
-      await ref.read(songRepositoryProvider).detectMissingFiles();
-      await ref.read(vibeTagRepositoryProvider).ensureSeeded();
-      await ref.read(equalizerPresetRepositoryProvider).ensureSeeded();
-      await ref.read(vibePlaylistGeneratorProvider).regenerateAll();
-    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _runStartupTasks());
+  }
+
+  Future<void> _runStartupTasks() async {
+    Future<void> runSafe(Future<void> Function() step) async {
+      if (!mounted) return;
+      try {
+        await step();
+      } catch (e, st) {
+        debugPrint('Startup task failed: $e\n$st');
+      }
+    }
+
+    // Seed built-in vibes and EQ presets early (fast local DB checks) so
+    // sheets opened before the media scan completes are never empty.
+    await runSafe(() => ref.read(vibeTagRepositoryProvider).ensureSeeded());
+    await runSafe(
+      () => ref.read(equalizerPresetRepositoryProvider).ensureSeeded(),
+    );
+
+    // Restored before the device scan so the mini player is back within a
+    // frame or two instead of after a full rescan.
+    await runSafe(
+      () => ref.read(playbackControllerProvider.notifier).restoreSession(),
+    );
+    await runSafe(() => ref.read(libraryControllerProvider.notifier).refresh());
+
+    // Strictly after the library scan's own permission prompt, and never
+    // from main(): permission_handler rejects a request made while another
+    // is still in flight, so firing this at startup raced the media prompt
+    // and was the request that tended to lose — leaving Android 13+ with no
+    // permission to post the playback notification and no second ask.
+    await runSafe(_requestNotificationPermission);
+    await runSafe(() => ref.read(songRepositoryProvider).detectMissingFiles());
+    await runSafe(
+      () => ref.read(vibePlaylistGeneratorProvider).regenerateAll(),
+    );
   }
 
   /// Asks for POST_NOTIFICATIONS (Android 13+), which the playback
@@ -119,7 +139,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               icon: const Icon(Icons.auto_awesome),
               tooltip: 'Discover',
               onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const SongDiscoveryScreen()),
+                MaterialPageRoute(
+                  settings: const RouteSettings(name: AppRoutes.discovery),
+                  builder: (_) => const SongDiscoveryScreen(),
+                ),
               ),
             ),
             AppBarIconAction(
@@ -417,11 +440,12 @@ class _BatchSelectionBar extends ConsumerWidget {
       ),
     );
     if (confirmed != true) return;
-    final songRepo = ref.read(songRepositoryProvider);
+    final songIds = [for (final song in selectedSongs) song.id];
+    await ref.read(songRepositoryProvider).deleteManyFromLibrary(songIds);
+    await ref.read(vibePlaylistGeneratorProvider).regenerateAll();
     final playback = ref.read(playbackControllerProvider.notifier);
-    for (final song in selectedSongs) {
-      await songRepo.deleteFromLibrary(song.id);
-      await playback.removeSongById(song.id);
+    for (final id in songIds) {
+      await playback.removeSongById(id);
     }
     onClear();
   }

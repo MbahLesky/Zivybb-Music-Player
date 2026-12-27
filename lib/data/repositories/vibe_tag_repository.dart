@@ -180,6 +180,39 @@ class VibeTagRepository {
         .go();
   }
 
+  /// Adds or removes [vibeTagId] across [songIds] in one transaction/batch,
+  /// chunking deletes so SQLite's bind variable limit is never exceeded.
+  Future<void> batchUpdateSongVibe(
+    Iterable<String> songIds,
+    String vibeTagId, {
+    required bool add,
+  }) async {
+    final unique = songIds.toSet().toList(growable: false);
+    if (unique.isEmpty) return;
+    await _database.transaction(() async {
+      if (add) {
+        await _database.batch((batch) {
+          batch.insertAll(_database.songVibes, [
+            for (final songId in unique)
+              SongVibesCompanion.insert(songId: songId, vibeTagId: vibeTagId),
+          ], mode: InsertMode.insertOrIgnore);
+        });
+      } else {
+        const chunkSize = 500;
+        for (var i = 0; i < unique.length; i += chunkSize) {
+          final end = (i + chunkSize < unique.length)
+              ? i + chunkSize
+              : unique.length;
+          final chunk = unique.sublist(i, end);
+          await (_database.delete(_database.songVibes)..where(
+                (t) => t.vibeTagId.equals(vibeTagId) & t.songId.isIn(chunk),
+              ))
+              .go();
+        }
+      }
+    });
+  }
+
   /// Replaces a song's vibes wholesale — used when restoring a backup.
   Future<void> setSongVibes(String songId, List<String> vibeTagIds) async {
     await _database.transaction(() async {

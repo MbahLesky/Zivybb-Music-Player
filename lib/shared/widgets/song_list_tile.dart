@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/utils/duration_format.dart';
 import '../../data/models/song.dart';
 import '../../data/repositories/song_repository.dart';
 import '../../features/library/presentation/song_delete_actions.dart';
@@ -68,7 +69,7 @@ class SongListTile extends ConsumerWidget {
             children: [
               ListTile(
                 title: Text(song.title, maxLines: 1),
-                subtitle: Text(song.artist, maxLines: 1),
+                subtitle: Text(song.displayArtist, maxLines: 1),
               ),
               const Divider(height: 1),
               if (onEnterSelectionMode != null)
@@ -275,17 +276,17 @@ class SongListTile extends ConsumerWidget {
                         ),
                       ),
                       // Collapses to nothing when the song has no vibes, so
-                      // untagged rows stay two lines tall.
-                      Padding(
+                      // untagged rows stay two lines tall with no extra gap.
+                      VibeChips(
+                        songId: song.id,
                         padding: const EdgeInsets.only(top: 4),
-                        child: VibeChips(songId: song.id),
                       ),
                     ],
                   ),
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  _formatDuration(song.duration),
+                  formatTrackDuration(song.duration, padMinutes: false),
                   style: theme.textTheme.labelSmall?.copyWith(
                     color: scheme.onSurfaceVariant,
                     // Tabular figures so the column of times lines up
@@ -317,18 +318,18 @@ class SongListTile extends ConsumerWidget {
   /// Artist and album on one line, skipping either when the scan didn't find
   /// it — "Unknown — Unknown" was noise on files with no tags.
   static String _secondaryLine(Song song) {
-    const unknown = {'', '<unknown>', 'unknown'};
+    const unknown = {
+      '',
+      '<unknown>',
+      'unknown',
+      'unknown artist',
+      'unknown album',
+    };
     final parts = [
       for (final part in [song.artist, song.album])
         if (!unknown.contains(part.trim().toLowerCase())) part,
     ];
     return parts.isEmpty ? 'Unknown artist' : parts.join(' · ');
-  }
-
-  static String _formatDuration(Duration duration) {
-    final minutes = duration.inMinutes;
-    final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
-    return '$minutes:$seconds';
   }
 }
 

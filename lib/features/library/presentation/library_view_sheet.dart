@@ -158,9 +158,15 @@ class _VibeFolderFilter extends ConsumerWidget {
         ref.watch(vibeCategoriesStreamProvider).value ?? const [];
     if (categories.isEmpty) return const SizedBox.shrink();
     final view = ref.watch(libraryViewProvider);
+    // A vibe folder deleted elsewhere would leave a stale ID in the filter
+    // with no matching item, which DropdownButton asserts on.
+    final selected = categories.any((c) => c.id == view.vibeCategoryId)
+        ? view.vibeCategoryId
+        : null;
 
     return DropdownButtonFormField<String?>(
-      initialValue: view.vibeCategoryId,
+      key: ValueKey(selected),
+      initialValue: selected,
       isExpanded: true,
       decoration: const InputDecoration(
         labelText: 'Vibe folder',
@@ -209,6 +215,7 @@ class _DeviceFolderFilter extends ConsumerWidget {
         : null;
 
     return DropdownButtonFormField<String?>(
+      key: ValueKey(selected),
       initialValue: selected,
       isExpanded: true,
       decoration: const InputDecoration(

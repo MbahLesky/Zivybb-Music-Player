@@ -100,54 +100,60 @@ class _CustomColorPickerDialogState extends State<CustomColorPickerDialog> {
 
     return AlertDialog(
       title: Text(widget.title),
-      content: SizedBox(
-        width: 280,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _SaturationValueField(
-              hsv: _hsv,
-              onChanged: (saturation, value) =>
-                  _dragged(_hsv.withSaturation(saturation).withValue(value)),
-            ),
-            const SizedBox(height: 16),
-            _HueSlider(
-              hue: _hsv.hue,
-              onChanged: (hue) => _dragged(_hsv.withHue(hue)),
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: _color,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: theme.colorScheme.outlineVariant),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextField(
-                    controller: _hexController,
-                    decoration: const InputDecoration(
-                      prefixText: '#',
-                      labelText: 'Hex',
-                      isDense: true,
+      content: SingleChildScrollView(
+        child: SizedBox(
+          width: 280,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _SaturationValueField(
+                hsv: _hsv,
+                onChanged: (saturation, value) =>
+                    _dragged(_hsv.withSaturation(saturation).withValue(value)),
+              ),
+              const SizedBox(height: 16),
+              _HueSlider(
+                hue: _hsv.hue,
+                onChanged: (hue) => _dragged(_hsv.withHue(hue)),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: _color,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: theme.colorScheme.outlineVariant,
+                      ),
                     ),
-                    textCapitalization: TextCapitalization.characters,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.allow(RegExp('[0-9a-fA-F]')),
-                      LengthLimitingTextInputFormatter(6),
-                    ],
-                    onChanged: _hexTyped,
                   ),
-                ),
-              ],
-            ),
-          ],
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      controller: _hexController,
+                      decoration: const InputDecoration(
+                        prefixText: '#',
+                        labelText: 'Hex',
+                        isDense: true,
+                      ),
+                      textCapitalization: TextCapitalization.characters,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(
+                          RegExp('[0-9a-fA-F]'),
+                        ),
+                        LengthLimitingTextInputFormatter(6),
+                      ],
+                      onChanged: _hexTyped,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
       actions: [

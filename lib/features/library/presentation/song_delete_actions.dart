@@ -5,6 +5,7 @@ import '../../../core/services/media_delete_service.dart';
 import '../../../data/models/song.dart';
 import '../../../data/repositories/song_repository.dart';
 import '../../playback/application/playback_controller.dart';
+import '../../playlists/application/vibe_playlist_generator.dart';
 
 /// The two ways a song can leave the library, shared by every screen that
 /// offers them so the wording and the confirmations stay identical.
@@ -58,6 +59,7 @@ Future<bool> confirmAndDeleteFromDevice(
 
   final outcome = await ref.read(songRepositoryProvider).deleteFromDevice(song);
   if (outcome == MediaDeleteOutcome.deleted) {
+    await ref.read(vibePlaylistGeneratorProvider).regenerateAll();
     await ref.read(playbackControllerProvider.notifier).removeSongById(song.id);
   }
 
@@ -107,6 +109,7 @@ Future<bool> confirmAndRemoveFromLibrary(
   if (confirmed != true) return false;
 
   await ref.read(songRepositoryProvider).deleteFromLibrary(song.id);
+  await ref.read(vibePlaylistGeneratorProvider).regenerateAll();
   await ref.read(playbackControllerProvider.notifier).removeSongById(song.id);
   return true;
 }

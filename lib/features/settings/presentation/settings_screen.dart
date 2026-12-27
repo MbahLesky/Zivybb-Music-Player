@@ -3,10 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/models/app_settings.dart';
 import '../../../data/models/library_source_filter.dart';
+import '../../../data/repositories/song_repository.dart';
 import '../../../shared/widgets/glass_card.dart';
 import '../../../shared/widgets/gradient_app_bar.dart';
 import '../../../shared/widgets/mini_player.dart';
 import '../../library/application/library_controller.dart';
+import '../../playback/application/playback_controller.dart';
+import '../../playlists/application/vibe_playlist_generator.dart';
 import '../../vibe_tagging/presentation/vibe_category_management_screen.dart';
 import '../../vibe_tagging/presentation/vibe_tag_management_screen.dart';
 import '../application/app_info_provider.dart';
@@ -360,14 +363,31 @@ class _PlaybackSection extends ConsumerWidget {
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: SegmentedButton<int>(
-            segments: [
-              for (final seconds in const [5, 10, 15, 30])
-                ButtonSegment(value: seconds, label: Text('${seconds}s')),
-            ],
-            selected: {settings.seekStep.inSeconds},
-            onSelectionChanged: (selection) =>
-                controller.setSeekStep(Duration(seconds: selection.first)),
+          child: Builder(
+            builder: (context) {
+              const stepChoices = [5, 10, 15, 30];
+              final savedSeconds = settings.seekStep.inSeconds;
+              // Snap any hand-edited or restored value outside the offered
+              // choices to the nearest button so SegmentedButton never asserts.
+              final selectedStep = stepChoices.contains(savedSeconds)
+                  ? savedSeconds
+                  : stepChoices.reduce(
+                      (best, candidate) =>
+                          (candidate - savedSeconds).abs() <
+                              (best - savedSeconds).abs()
+                          ? candidate
+                          : best,
+                    );
+              return SegmentedButton<int>(
+                segments: [
+                  for (final seconds in stepChoices)
+                    ButtonSegment(value: seconds, label: Text('${seconds}s')),
+                ],
+                selected: {selectedStep},
+                onSelectionChanged: (selection) =>
+                    controller.setSeekStep(Duration(seconds: selection.first)),
+              );
+            },
           ),
         ),
         const SizedBox(height: 8),
@@ -468,6 +488,15 @@ class _LibrarySection extends ConsumerWidget {
             // re-scanned, so do it right away rather than leaving the toggle
             // looking inert.
             await ref.read(libraryControllerProvider.notifier).refresh();
+            await ref.read(vibePlaylistGeneratorProvider).regenerateAll();
+            if (!enabled) {
+              final remaining = await ref
+                  .read(songRepositoryProvider)
+                  .allSongs();
+              await ref
+                  .read(playbackControllerProvider.notifier)
+                  .pruneSongsNotIn({for (final song in remaining) song.id});
+            }
           },
         ),
         ListTile(

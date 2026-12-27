@@ -53,19 +53,27 @@ ListeningStatsSummary computeListeningStats({
 
   final artistPlays = <String, int>{};
   final artistTracks = <String, int>{};
+  final artistLabelCounts = <String, Map<String, int>>{};
   final vibeTrackCounts = <String, int>{};
   final vibePlayCounts = <String, int>{};
+
+  const unknownArtistTokens = {'', '<unknown>', 'unknown', 'unknown artist'};
 
   for (final song in available) {
     totalPlays += song.playCount;
     totalListeningMs += song.duration.inMilliseconds * song.playCount;
     if (song.isLiked) likedCount++;
 
-    final artist = song.artist.trim().isEmpty
+    final rawArtist = song.artist.trim();
+    final lower = rawArtist.toLowerCase();
+    final displayArtist = unknownArtistTokens.contains(lower)
         ? 'Unknown Artist'
-        : song.artist.trim();
-    artistPlays[artist] = (artistPlays[artist] ?? 0) + song.playCount;
-    artistTracks[artist] = (artistTracks[artist] ?? 0) + 1;
+        : rawArtist;
+    final key = displayArtist.toLowerCase();
+    artistPlays[key] = (artistPlays[key] ?? 0) + song.playCount;
+    artistTracks[key] = (artistTracks[key] ?? 0) + 1;
+    final counts = artistLabelCounts.putIfAbsent(key, () => {});
+    counts[displayArtist] = (counts[displayArtist] ?? 0) + 1;
 
     final vibes = songVibeIds[song.id] ?? const <String>[];
     if (vibes.isNotEmpty) {
@@ -75,6 +83,19 @@ ListeningStatsSummary computeListeningStats({
         vibePlayCounts[vibeId] = (vibePlayCounts[vibeId] ?? 0) + song.playCount;
       }
     }
+  }
+
+  String canonicalArtistLabel(String key) {
+    final counts = artistLabelCounts[key]!;
+    var bestLabel = counts.keys.first;
+    var bestCount = -1;
+    for (final entry in counts.entries) {
+      if (entry.value > bestCount) {
+        bestCount = entry.value;
+        bestLabel = entry.key;
+      }
+    }
+    return bestLabel;
   }
 
   final playedSongs = [
@@ -87,7 +108,7 @@ ListeningStatsSummary computeListeningStats({
         for (final entry in artistPlays.entries)
           if (entry.value > 0 || artistTracks[entry.key]! > 0)
             (
-              artist: entry.key,
+              artist: canonicalArtistLabel(entry.key),
               playCount: entry.value,
               trackCount: artistTracks[entry.key] ?? 0,
             ),
@@ -247,12 +268,14 @@ class ListeningStatsScreen extends ConsumerWidget {
                         overflow: TextOverflow.ellipsis,
                       ),
                       subtitle: Text(
-                        song.artist,
+                        song.displayArtist,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                       trailing: Chip(
-                        label: Text('${song.playCount} plays'),
+                        label: Text(
+                          '${song.playCount} ${song.playCount == 1 ? 'play' : 'plays'}',
+                        ),
                         visualDensity: VisualDensity.compact,
                       ),
                       onTap: () => ref
@@ -303,7 +326,8 @@ class ListeningStatsScreen extends ConsumerWidget {
                             ),
                           ),
                           Text(
-                            '${item.playCount} plays • ${item.trackCount} tracks',
+                            '${item.playCount} ${item.playCount == 1 ? 'play' : 'plays'} • '
+                            '${item.trackCount} ${item.trackCount == 1 ? 'track' : 'tracks'}',
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: scheme.onSurfaceVariant,
                             ),
@@ -402,7 +426,8 @@ class ListeningStatsScreen extends ConsumerWidget {
                 children: [
                   Text(item.tag.label, style: theme.textTheme.bodyMedium),
                   Text(
-                    '${item.trackCount} tracks • ${item.playCount} plays',
+                    '${item.trackCount} ${item.trackCount == 1 ? 'track' : 'tracks'} • '
+                    '${item.playCount} ${item.playCount == 1 ? 'play' : 'plays'}',
                     style: theme.textTheme.bodySmall,
                   ),
                 ],

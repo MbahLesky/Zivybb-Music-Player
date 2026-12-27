@@ -362,20 +362,33 @@ class SettingsRepository {
         .insert(insertable, onConflict: DoUpdate(onConflict));
   }
 
+  static ThemeOverride? _themeOverrideFrom(String? name) {
+    if (name == null) return null;
+    for (final value in ThemeOverride.values) {
+      if (value.name == name) return value;
+    }
+    return null;
+  }
+
+  static VisualizerStyle _visualizerStyleFrom(String name) {
+    for (final style in VisualizerStyle.values) {
+      if (style.name == name) return style;
+    }
+    return VisualizerStyle.bars;
+  }
+
   AppSettings _toSettings(SettingsRow? row) {
     if (row == null) return const AppSettings();
     return AppSettings(
       adaptiveDarkModeEnabled: row.adaptiveDarkModeEnabled,
-      manualThemeOverride: row.manualThemeOverride == null
-          ? null
-          : ThemeOverride.values.byName(row.manualThemeOverride!),
+      manualThemeOverride: _themeOverrideFrom(row.manualThemeOverride),
       themeSeedColorHex: row.themeSeedColorHex,
       visualizerColorHex: row.visualizerColorHex,
       themeStyleName: row.themeStyleName,
       crossfadeEnabled: row.crossfadeEnabled,
       crossfadeDuration: Duration(milliseconds: row.crossfadeDurationMs),
       currentEqualizerPresetId: row.currentEqualizerPresetId,
-      visualizerStyle: VisualizerStyle.values.byName(row.visualizerStyle),
+      visualizerStyle: _visualizerStyleFrom(row.visualizerStyle),
       showAlbumArtInMiniPlayer: row.showAlbumArtInMiniPlayer,
       showVisualizerInMiniPlayer: row.showVisualizerInMiniPlayer,
       showAlbumArtInNowPlaying: row.showAlbumArtInNowPlaying,

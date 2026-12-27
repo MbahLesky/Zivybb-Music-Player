@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -33,14 +35,22 @@ class _EqualizerScreenState extends ConsumerState<EqualizerScreen> {
   /// round-trip back through the settings stream (same reasoning as the
   /// crossfade duration slider).
   List<double>? _dragGains;
+  int _dragGeneration = 0;
 
   void _onBandChanged(int band, double gain, List<double> current) {
+    _dragGeneration++;
     final updated = [...current];
     updated[band] = gain;
     setState(() => _dragGains = updated);
+    // Apply to the audio engine immediately for real-time listening feedback
+    // without hammering SQLite on every slider pixel.
+    unawaited(
+      ref.read(audioPlayerServiceProvider).applyEqualizerBandGains(updated),
+    );
   }
 
   Future<void> _onBandSettled() async {
+    final generation = _dragGeneration;
     final gains = _dragGains;
     if (gains != null) {
       await ref
@@ -52,12 +62,18 @@ class _EqualizerScreenState extends ConsumerState<EqualizerScreen> {
     await ref
         .read(settingsControllerProvider.notifier)
         .setEqualizerPreset(customEqualizerPresetId);
-    if (mounted) setState(() => _dragGains = null);
+    if (mounted && generation == _dragGeneration) {
+      setState(() => _dragGains = null);
+    }
   }
 
   Future<void> _reset() async {
+    _dragGeneration++;
     final flat = List<double>.filled(equalizerBandLabels.length, 0);
     setState(() => _dragGains = flat);
+    unawaited(
+      ref.read(audioPlayerServiceProvider).applyEqualizerBandGains(flat),
+    );
     await _onBandSettled();
   }
 
@@ -86,9 +102,33 @@ class _EqualizerScreenState extends ConsumerState<EqualizerScreen> {
           final selectable = items
               .where((preset) => preset.id != customEqualizerPresetId)
               .toList();
+          final hasHardwareEq = ref
+              .watch(audioPlayerServiceProvider)
+              .hasEqualizer;
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              if (!hasHardwareEq) ...[
+                GlassCard(
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.info_outline,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          'Hardware equalizer & loudness boost apply on Android devices. '
+                          'Your preset choices are still saved.',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
               GlassCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

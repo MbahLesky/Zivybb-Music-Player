@@ -103,9 +103,7 @@ class SaveToPlaylistSheet extends ConsumerWidget {
     String playlistId,
   ) async {
     final repo = ref.read(playlistRepositoryProvider);
-    for (final item in songs) {
-      await repo.addSong(playlistId, item.id);
-    }
+    await repo.addSongs(playlistId, songs.map((item) => item.id));
     if (!context.mounted) return;
     Navigator.of(context).pop();
     ScaffoldMessenger.of(context).showSnackBar(
@@ -121,7 +119,7 @@ class SaveToPlaylistSheet extends ConsumerWidget {
 
   Future<void> _createAndSave(BuildContext context, WidgetRef ref) async {
     final name = await _promptForName(context);
-    if (name == null || name.isEmpty) return;
+    if (name == null || name.isEmpty || !context.mounted) return;
     final playlist = await ref
         .read(playlistRepositoryProvider)
         .createPlaylist(name);
@@ -130,27 +128,51 @@ class SaveToPlaylistSheet extends ConsumerWidget {
   }
 
   Future<String?> _promptForName(BuildContext context) {
-    final controller = TextEditingController();
     return showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('New playlist'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: 'Playlist name'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
-            child: const Text('Save'),
-          ),
-        ],
+      builder: (_) => const _NewPlaylistNameDialog(),
+    );
+  }
+}
+
+class _NewPlaylistNameDialog extends StatefulWidget {
+  const _NewPlaylistNameDialog();
+
+  @override
+  State<_NewPlaylistNameDialog> createState() => _NewPlaylistNameDialogState();
+}
+
+class _NewPlaylistNameDialogState extends State<_NewPlaylistNameDialog> {
+  final TextEditingController _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    Navigator.of(context).pop(_controller.text.trim());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('New playlist'),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => _submit(),
+        decoration: const InputDecoration(hintText: 'Playlist name'),
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        TextButton(onPressed: _submit, child: const Text('Save')),
+      ],
     );
   }
 }

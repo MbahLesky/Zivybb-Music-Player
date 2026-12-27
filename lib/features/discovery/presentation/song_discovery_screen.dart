@@ -72,7 +72,7 @@ class SongDiscoveryScreen extends ConsumerWidget {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              '${song.artist} — ${song.album}',
+                              song.displaySubtitle,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: Theme.of(context).textTheme.bodySmall,

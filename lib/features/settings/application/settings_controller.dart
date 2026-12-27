@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -25,7 +28,14 @@ final themeModeProvider = Provider.autoDispose<ThemeMode>((ref) {
     return override == ThemeOverride.dark ? ThemeMode.dark : ThemeMode.light;
   }
   if (!settings.adaptiveDarkModeEnabled) return ThemeMode.system;
-  return adaptiveThemeModeFor(DateTime.now());
+
+  final now = DateTime.now();
+  // Schedule an automatic re-evaluation at the next 6:00 AM / 7:00 PM boundary
+  // so long-running sessions transition between light and dark automatically.
+  final delay = durationUntilNextAdaptiveThemeBoundary(now);
+  final timer = Timer(delay, () => ref.invalidateSelf());
+  ref.onDispose(timer.cancel);
+  return adaptiveThemeModeFor(now);
 });
 
 /// The app's color-scheme seed, derived from the user's theme color choice.
@@ -205,8 +215,16 @@ class SettingsController extends Notifier<AsyncValue<void>> {
   /// can't take effect; the caller can tell from the returned value.
   Future<bool> setRealVisualizerEnabled(bool enabled) async {
     if (enabled) {
-      final status = await Permission.microphone.request();
-      if (!status.isGranted) {
+      try {
+        final status = await Permission.microphone.request();
+        if (!status.isGranted) {
+          state = const AsyncValue.data(null);
+          return false;
+        }
+      } on MissingPluginException {
+        state = const AsyncValue.data(null);
+        return false;
+      } on PlatformException {
         state = const AsyncValue.data(null);
         return false;
       }

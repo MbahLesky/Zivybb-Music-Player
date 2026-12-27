@@ -93,7 +93,7 @@ class _AddSongsSheetState extends ConsumerState<AddSongsSheet> {
                                 overflow: TextOverflow.ellipsis,
                               ),
                               subtitle: Text(
-                                song.artist,
+                                song.displayArtist,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),

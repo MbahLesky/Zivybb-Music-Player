@@ -54,8 +54,9 @@ class RhythmTilePainter extends CustomPainter {
     this.flashes = const {},
     this.hitEffects = const [],
     this.activeHolds = const {},
+    this.activeHoldsBuilder,
     super.repaint,
-  });
+  }) : _accent = _computeAccent(color);
 
   final List<GameTile> tiles;
   final double Function() nowMs;
@@ -71,11 +72,19 @@ class RhythmTilePainter extends CustomPainter {
   /// Transient ripple animations on struck tiles.
   final List<HitEffect> hitEffects;
 
-  /// Active tap-and-holds mapped by tile ID.
+  /// Static active tap-and-holds mapped by tile ID (used by unit tests and
+  /// snapshots when [activeHoldsBuilder] is not supplied).
   final Map<int, ActiveHoldInfo> activeHolds;
 
-  /// The visualizer's two-tone partner: hue +42°, a little lighter.
-  Color get _accent {
+  /// Live per-frame resolver for active holds so hold tiles shrink and animate
+  /// at 60fps without rebuilding the widget tree.
+  final Map<int, ActiveHoldInfo> Function(double hitLineY, double nowMs)?
+  activeHoldsBuilder;
+
+  /// Precomputed two-tone partner: hue +42°, a little lighter.
+  final Color _accent;
+
+  static Color _computeAccent(Color color) {
     final hsl = HSLColor.fromColor(color);
     return hsl
         .withHue((hsl.hue + 42) % 360)
@@ -90,13 +99,14 @@ class RhythmTilePainter extends CustomPainter {
     final laneWidth = size.width / laneCount;
     final hitLineY = size.height * hitLineFraction;
     final now = nowMs();
+    final holds = activeHoldsBuilder?.call(hitLineY, now) ?? activeHolds;
 
     _paintLanes(canvas, size, laneWidth);
     _paintFlashes(canvas, size, laneWidth, now);
     _paintReceptors(canvas, size, laneWidth, hitLineY, now);
-    _paintTiles(canvas, size, laneWidth, hitLineY, now);
+    _paintTiles(canvas, size, laneWidth, hitLineY, now, holds);
     _paintHitLine(canvas, size, hitLineY);
-    _paintHoldEffects(canvas, size, laneWidth, hitLineY, now);
+    _paintHoldEffects(canvas, size, laneWidth, hitLineY, now, holds);
     _paintHitEffects(canvas, size, laneWidth, now);
   }
 
@@ -134,6 +144,17 @@ class RhythmTilePainter extends CustomPainter {
     const receptorHeight = 36.0;
     final receptorY = hitLineY - receptorHeight / 2;
 
+    final baseFill = Paint()..color = color.withValues(alpha: 0.10);
+    final baseStroke = Paint()
+      ..color = color.withValues(alpha: 0.32)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    final flashGlow = Paint()
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6);
+    final flashStroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.0;
+
     for (var lane = 0; lane < laneCount; lane++) {
       final rect = RRect.fromRectAndRadius(
         Rect.fromLTWH(
@@ -146,14 +167,8 @@ class RhythmTilePainter extends CustomPainter {
       );
 
       // Subtle base receptor outline and pad
-      canvas.drawRRect(rect, Paint()..color = color.withValues(alpha: 0.10));
-      canvas.drawRRect(
-        rect,
-        Paint()
-          ..color = color.withValues(alpha: 0.32)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5,
-      );
+      canvas.drawRRect(rect, baseFill);
+      canvas.drawRRect(rect, baseStroke);
 
       // Illumination pulse on tap
       final flashAt = flashes[lane];
@@ -161,19 +176,10 @@ class RhythmTilePainter extends CustomPainter {
         final age = now - flashAt;
         if (age >= 0 && age <= 220) {
           final factor = 1.0 - (age / 220.0);
-          canvas.drawRRect(
-            rect,
-            Paint()
-              ..color = _accent.withValues(alpha: 0.45 * factor)
-              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
-          );
-          canvas.drawRRect(
-            rect,
-            Paint()
-              ..color = Colors.white.withValues(alpha: 0.7 * factor)
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 2.0,
-          );
+          flashGlow.color = _accent.withValues(alpha: 0.45 * factor);
+          flashStroke.color = Colors.white.withValues(alpha: 0.7 * factor);
+          canvas.drawRRect(rect, flashGlow);
+          canvas.drawRRect(rect, flashStroke);
         }
       }
     }
@@ -185,13 +191,14 @@ class RhythmTilePainter extends CustomPainter {
     double laneWidth,
     double hitLineY,
     double now,
+    Map<int, ActiveHoldInfo> holds,
   ) {
     final inset = laneWidth * 0.12;
 
     for (final tile in tiles) {
       if (tile.lane < 0 || tile.lane >= laneCount) continue;
 
-      final hold = activeHolds[tile.id];
+      final hold = holds[tile.id];
       double head;
       double top;
       double length;
@@ -301,10 +308,12 @@ class RhythmTilePainter extends CustomPainter {
     double laneWidth,
     double hitLineY,
     double now,
+    Map<int, ActiveHoldInfo> holds,
   ) {
-    if (activeHolds.isEmpty) return;
+    if (holds.isEmpty) return;
+    final sparkPaint = Paint();
 
-    for (final hold in activeHolds.values) {
+    for (final hold in holds.values) {
       final cx = (hold.lane + 0.5) * laneWidth;
       final cy = hitLineY;
 
@@ -355,11 +364,8 @@ class RhythmTilePainter extends CustomPainter {
         final sy = cy + math.sin(sparkAngle) * sparkDist;
         final sparkAlpha = (1.0 - sparkPhase).clamp(0.0, 1.0);
 
-        canvas.drawCircle(
-          Offset(sx, sy),
-          2.5 * sparkAlpha,
-          Paint()..color = Colors.white.withValues(alpha: 0.85 * sparkAlpha),
-        );
+        sparkPaint.color = Colors.white.withValues(alpha: 0.85 * sparkAlpha);
+        canvas.drawCircle(Offset(sx, sy), 2.5 * sparkAlpha, sparkPaint);
       }
     }
   }

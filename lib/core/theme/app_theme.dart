@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 /// Visual families for the app shell and surfaces.
@@ -71,9 +73,11 @@ ThemeData buildAppTheme({
       ? Colors.black.withValues(alpha: isMinimal ? 0.2 : 0.34)
       : Colors.black.withValues(alpha: isMinimal ? 0.06 : 0.08);
 
+  final onPrimary = _bestOnGradientColor(primary, tertiary);
+
   final scheme = baseScheme.copyWith(
     primary: primary,
-    onPrimary: Colors.white,
+    onPrimary: onPrimary,
     secondary: secondary,
     tertiary: tertiary,
     surface: surface,
@@ -221,7 +225,7 @@ ThemeData buildAppTheme({
         if (states.contains(WidgetState.selected)) {
           return primary;
         }
-        return brightness == Brightness.dark ? Colors.white : Colors.white;
+        return Colors.white;
       }),
       trackColor: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.selected)) {
@@ -319,6 +323,29 @@ extension AppThemeStyleX on AppThemeStyle {
 
 Color _mixColors(Color a, Color b, double amount) {
   return Color.lerp(a, b, amount) ?? a;
+}
+
+/// Picks either pure white or deep slate for `onPrimary`, choosing whichever
+/// gives the stronger worst-case WCAG contrast across both ends of the
+/// `primary -> tertiary` app-bar gradient.
+Color _bestOnGradientColor(Color primary, Color tertiary) {
+  const lightFg = Colors.white;
+  const darkFg = Color(0xFF0F172A);
+  double contrast(Color a, Color b) {
+    final l1 = a.computeLuminance();
+    final l2 = b.computeLuminance();
+    return (math.max(l1, l2) + 0.05) / (math.min(l1, l2) + 0.05);
+  }
+
+  final lightMin = math.min(
+    contrast(lightFg, primary),
+    contrast(lightFg, tertiary),
+  );
+  final darkMin = math.min(
+    contrast(darkFg, primary),
+    contrast(darkFg, tertiary),
+  );
+  return darkMin > lightMin ? darkFg : lightFg;
 }
 
 @immutable

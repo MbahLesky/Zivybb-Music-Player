@@ -130,12 +130,9 @@ class _VibeBlenderSheetState extends ConsumerState<VibeBlenderSheet> {
     if (result == null || result.name.trim().isEmpty || !context.mounted) {
       return;
     }
-    await ref
-        .read(playlistRepositoryProvider)
-        .upsertManualPlaylist(
-          name: result.name.trim(),
-          songIds: [for (final s in matched) s.id],
-        );
+    final repo = ref.read(playlistRepositoryProvider);
+    final playlist = await repo.createPlaylist(result.name.trim());
+    await repo.addSongs(playlist.id, [for (final s in matched) s.id]);
     if (context.mounted) {
       Navigator.of(context).pop();
       ScaffoldMessenger.of(context).showSnackBar(
