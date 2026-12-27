@@ -67,10 +67,8 @@ class _WaveVisualizerState extends ConsumerState<WaveVisualizer>
   /// How fast the peak caps slide back down, in fraction-of-height a second.
   static const _peakFallPerSecond = 0.55;
 
-  /// How fast the rolling loudness reference follows the music, per second.
-  /// Slow enough that a single loud bar doesn't rescale the whole picture,
-  /// fast enough to follow a quiet passage into a chorus.
-  static const _referenceRisePerSecond = 2.4;
+  /// How fast the rolling loudness reference falls back, per second, once the
+  /// music gets quieter. It rises at once — see [VisualizerMath.followBands].
   static const _referenceFallPerSecond = 0.35;
 
   late final Ticker _ticker = createTicker(_onTick);
@@ -186,11 +184,11 @@ class _WaveVisualizerState extends ConsumerState<WaveVisualizer>
     _previousBands = List.of(bands);
 
     final peak = VisualizerMath.peakOf(emphasised);
-    final rate = peak > _loudnessReference
-        ? _referenceRisePerSecond
-        : _referenceFallPerSecond;
-    _loudnessReference +=
-        (peak - _loudnessReference) * (rate * deltaSeconds).clamp(0.0, 1.0);
+    _loudnessReference = peak >= _loudnessReference
+        ? peak
+        : _loudnessReference +
+              (peak - _loudnessReference) *
+                  (_referenceFallPerSecond * deltaSeconds).clamp(0.0, 1.0);
 
     // Per-band references, so the treble is judged against the treble and
     // not against the (always louder) bass — what keeps the tall bars from
@@ -198,7 +196,6 @@ class _WaveVisualizerState extends ConsumerState<WaveVisualizer>
     _bandReferences = VisualizerMath.followBands(
       _bandReferences,
       emphasised,
-      rise: _referenceRisePerSecond * deltaSeconds,
       fall: _referenceFallPerSecond * deltaSeconds,
     );
 

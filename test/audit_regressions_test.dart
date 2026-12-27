@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
@@ -145,13 +146,22 @@ class _SlowAudioPlayer extends _MinimalAudioPlayer {
   }
 
   bool _isPlaying = false;
+  final _changes = StreamController<bool>.broadcast(sync: true);
+
+  void _set(bool playing) => _changes.add(_isPlaying = playing);
 
   @override
   bool get playing => _isPlaying;
   @override
-  Future<void> play() async => _isPlaying = true;
+  Stream<bool> get playingStream => Stream.multi((listener) {
+    listener.add(_isPlaying);
+    final sub = _changes.stream.listen(listener.add);
+    listener.onCancel = sub.cancel;
+  });
   @override
-  Future<void> pause() async => _isPlaying = false;
+  Future<void> play() async => _set(true);
+  @override
+  Future<void> pause() async => _set(false);
 
   @override
   Future<Duration?> setAudioSource(
@@ -163,6 +173,22 @@ class _SlowAudioPlayer extends _MinimalAudioPlayer {
     await gate?.future;
     return super.setAudioSource(source);
   }
+}
+
+/// Fails to load the way just_audio does when Android won't create the
+/// player's equalizer: every track, until the player is replaced.
+class _BrokenEffectsPlayer extends _SlowAudioPlayer {
+  @override
+  Future<Duration?> setAudioSource(
+    AudioSource source, {
+    bool preload = true,
+    int? initialIndex,
+    Duration? initialPosition,
+  }) async => throw PlatformException(
+    code: 'error',
+    message: 'AudioEffect: set/get parameter error',
+    stacktrace: 'at android.media.audiofx.Equalizer.<init>',
+  );
 }
 
 Song _song(String id, {String? filePath, String artist = 'Artist'}) => Song(
@@ -286,11 +312,77 @@ void main() {
       expect(playing(), ['c.mp3']);
     });
 
+    test('never reports a pause that is only the track changing', () async {
+      final reported = <bool>[];
+      final sub = service.playingStream.listen(reported.add);
+      addTearDown(sub.cancel);
+      await skipTwice();
+      await pumpEventQueue();
+      expect(reported, everyElement(isTrue));
+    });
+
+    test('reports a pause made while the track changes', () async {
+      final reported = <bool>[];
+      final sub = service.playingStream.listen(reported.add);
+      addTearDown(sub.cancel);
+      await skipTwice(
+        during: () async {
+          await service.pause();
+          await pumpEventQueue();
+          expect(reported.last, isFalse);
+        },
+      );
+      await pumpEventQueue();
+      expect(reported.last, isFalse);
+    });
+
     test('a skip while paused does not start playback', () async {
       await service.pause();
       await skipTwice();
       expect(playing(), isEmpty);
     });
+  });
+
+  group('a crossfade player whose equalizer cannot be created', () {
+    for (final failures in [1, 2]) {
+      test('is replaced, and the track still plays (x$failures)', () async {
+        _SlowAudioPlayer.gate = null;
+        _SlowAudioPlayer.all.clear();
+        var created = 0;
+        final service = AudioPlayerService(
+          player: _MinimalAudioPlayer(),
+          // The first player works; the second and its replacements are the
+          // ones that fail.
+          fadePlayerFactory: () {
+            created++;
+            return created > 1 && created <= 1 + failures
+                ? _BrokenEffectsPlayer()
+                : _SlowAudioPlayer();
+          },
+        );
+        addTearDown(service.dispose);
+        final errors = <int>[];
+        final sub = service.playbackErrorIndexStream.listen(errors.add);
+        addTearDown(sub.cancel);
+        await service.setCrossfadeSettings(
+          enabled: true,
+          duration: const Duration(seconds: 3),
+        );
+        await service.loadQueue([_song('a'), _song('b'), _song('c')]);
+        await service.play();
+
+        await service.seekToNext();
+        await pumpEventQueue();
+
+        expect(errors, isEmpty, reason: 'the file was never the problem');
+        final playing = _SlowAudioPlayer.all.where((p) => p.playing).toList();
+        expect(playing, hasLength(1));
+        expect(
+          (playing.single.sources.single as UriAudioSource).uri.path,
+          '/music/b.mp3',
+        );
+      });
+    }
   });
 
   group('Song.copyWith nullable clearing', () {

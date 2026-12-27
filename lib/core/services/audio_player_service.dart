@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../../data/models/song.dart';
@@ -67,6 +68,11 @@ Duration crossfadeBetween(
   final forNext = effectiveCrossfadeFor(configured, nextLength);
   return forCurrent < forNext ? forCurrent : forNext;
 }
+
+/// Whether [error] came from Android's audio effects (the equalizer or the
+/// loudness enhancer) rather than from the track being loaded.
+bool isAudioEffectFailure(PlatformException error) =>
+    '$error'.contains('audiofx');
 
 /// Whether a `completed` event should move the queue on.
 ///
@@ -393,7 +399,12 @@ class AudioPlayerService {
       _maybeStartCrossfadeRamp(position, active.duration);
     });
     _fwdDuration = active.durationStream.listen(_durationController.add);
-    _fwdPlaying = active.playingStream.listen(_playingController.add);
+    // Mid track change the outgoing player is paused but the music isn't, so
+    // report what is about to happen. Otherwise the pause button flips to
+    // play, and pressing it does the opposite of what was meant.
+    _fwdPlaying = active.playingStream.listen(
+      (playing) => _playingController.add(_swapPlayIntent ?? playing),
+    );
     _fwdProcessingState = active.playerStateStream
         .map((state) => state.processingState)
         .listen((state) {
@@ -448,6 +459,7 @@ class AudioPlayerService {
     if (_crossfadeEnabled) {
       if (_swapPlayIntent != null) {
         _swapPlayIntent = true;
+        _playingController.add(true);
         return;
       }
       await _activeFadePlayer?.play();
@@ -459,7 +471,10 @@ class AudioPlayerService {
 
   Future<void> pause() async {
     if (_crossfadeEnabled) {
-      if (_swapPlayIntent != null) _swapPlayIntent = false;
+      if (_swapPlayIntent != null) {
+        _swapPlayIntent = false;
+        _playingController.add(false);
+      }
       await _activeFadePlayer?.pause();
       if (_fadeRampInProgress) await _standbyFadePlayer?.pause();
     } else {
@@ -901,7 +916,7 @@ class AudioPlayerService {
     required Duration position,
   }) async {
     _ensureFadePlayers();
-    _rampGeneration++;
+    final generation = ++_rampGeneration;
     _swapPlayIntent = null;
     _fadeRampTimer?.cancel();
     _fadeRampTimer = null;
@@ -912,8 +927,10 @@ class AudioPlayerService {
     _standbyIndex = null;
     await _fadeB!.pause();
     await _fadeB!.setVolume(1);
-    await _fadeA!.setAudioSource(
-      AudioSource.uri(audioUriForPath(_queue[index].filePath)),
+    await _loadFadePlayer(
+      _queue[index].filePath,
+      isPlayerA: true,
+      stillWanted: () => generation == _rampGeneration,
     );
     unawaited(_syncEffectsForPlayer(_fadeA!));
     await _fadeA!.seek(position);
@@ -922,28 +939,83 @@ class AudioPlayerService {
   }
 
   void _ensureFadePlayers() {
-    if (_fadeA == null) {
-      _fadeA = (_fadePlayerFactory ?? _createEqualizedPlayer)();
-      unawaited(_fadeA!.setSpeed(_speed));
-      if (_pitch != 1.0) unawaited(_fadeA!.setPitch(_pitch));
-      if (_skipSilenceEnabled) {
-        unawaited(_fadeA!.setSkipSilenceEnabled(_skipSilenceEnabled));
-      }
-      _fadeAErrorSubscription = _fadeA!.errorStream.listen(
-        (e) => _onFadeError(true, e),
-      );
+    final create = _fadePlayerFactory ?? _createEqualizedPlayer;
+    if (_fadeA == null) _attachFadePlayer(create(), isPlayerA: true);
+    if (_fadeB == null) _attachFadePlayer(create(), isPlayerA: false);
+  }
+
+  void _attachFadePlayer(AudioPlayer player, {required bool isPlayerA}) {
+    unawaited(player.setSpeed(_speed));
+    if (_pitch != 1.0) unawaited(player.setPitch(_pitch));
+    if (_skipSilenceEnabled) {
+      unawaited(player.setSkipSilenceEnabled(_skipSilenceEnabled));
     }
-    if (_fadeB == null) {
-      _fadeB = (_fadePlayerFactory ?? _createEqualizedPlayer)();
-      unawaited(_fadeB!.setSpeed(_speed));
-      if (_pitch != 1.0) unawaited(_fadeB!.setPitch(_pitch));
-      if (_skipSilenceEnabled) {
-        unawaited(_fadeB!.setSkipSilenceEnabled(_skipSilenceEnabled));
-      }
-      _fadeBErrorSubscription = _fadeB!.errorStream.listen(
-        (e) => _onFadeError(false, e),
-      );
+    final errors = player.errorStream.listen((e) => _onFadeError(isPlayerA, e));
+    if (isPlayerA) {
+      _fadeA = player;
+      _fadeAErrorSubscription = errors;
+    } else {
+      _fadeB = player;
+      _fadeBErrorSubscription = errors;
     }
+  }
+
+  /// Loads [filePath] into one of the crossfade players and returns the player
+  /// holding it.
+  ///
+  /// Android can refuse to create a player's equalizer, and just_audio reports
+  /// that as the *track* failing to load — for every track that player is
+  /// given from then on. The effect is the broken part, not the file, so the
+  /// player is swapped for a fresh one and the same track tried again, the
+  /// last time without effects. [stillWanted] stops that when something newer
+  /// has taken over meanwhile.
+  Future<AudioPlayer> _loadFadePlayer(
+    String filePath, {
+    required bool isPlayerA,
+    required bool Function() stillWanted,
+  }) async {
+    final source = AudioSource.uri(audioUriForPath(filePath));
+    for (final withEffects in [true, false]) {
+      final player = (isPlayerA ? _fadeA : _fadeB)!;
+      try {
+        await player.setAudioSource(source);
+        return player;
+      } on PlatformException catch (e) {
+        if (!isAudioEffectFailure(e)) rethrow;
+        // Replaced even when no longer wanted: the next track would fail in it
+        // too. A skip that overlapped this one may have replaced it already.
+        if (identical(player, isPlayerA ? _fadeA : _fadeB)) {
+          _replaceFadePlayer(
+            player,
+            isPlayerA: isPlayerA,
+            withEffects: withEffects,
+          );
+        }
+        if (!stillWanted()) rethrow;
+      }
+    }
+    final player = (isPlayerA ? _fadeA : _fadeB)!;
+    await player.setAudioSource(source);
+    return player;
+  }
+
+  /// Deliberately synchronous, so an overlapping skip never sees the player
+  /// half replaced.
+  void _replaceFadePlayer(
+    AudioPlayer player, {
+    required bool isPlayerA,
+    required bool withEffects,
+  }) {
+    final errors = isPlayerA
+        ? _fadeAErrorSubscription
+        : _fadeBErrorSubscription;
+    unawaited(errors?.cancel());
+    _playerEffects.remove(player);
+    unawaited(player.dispose().catchError((Object _) {}));
+    final create =
+        _fadePlayerFactory ??
+        (withEffects ? _createEqualizedPlayer : AudioPlayer.new);
+    _attachFadePlayer(create(), isPlayerA: isPlayerA);
   }
 
   Future<void> _disposeFadePlayers() async {
@@ -1015,7 +1087,7 @@ class AudioPlayerService {
     final generation = ++_rampGeneration;
     _fadeRampInProgress = true;
     final active = _activeFadePlayer!;
-    final standby = _standbyFadePlayer!;
+    late final AudioPlayer standby;
     _standbyIndex = null;
 
     // Loading the next file is the one step here that can fail outright — a
@@ -1025,8 +1097,10 @@ class AudioPlayerService {
     // which silently disables the automatic advance *and* every control that
     // checks it. That is a wedged player, not a skipped track.
     try {
-      await standby.setAudioSource(
-        AudioSource.uri(audioUriForPath(_queue[nextIndex].filePath)),
+      standby = await _loadFadePlayer(
+        _queue[nextIndex].filePath,
+        isPlayerA: !_fadeActiveIsA,
+        stillWanted: () => generation == _rampGeneration,
       );
       if (generation != _rampGeneration) return;
       unawaited(_syncEffectsForPlayer(standby));
@@ -1145,8 +1219,7 @@ class AudioPlayerService {
     }
     final generation = ++_rampGeneration;
     final oldActive = _activeFadePlayer;
-    final standby = _standbyFadePlayer;
-    if (oldActive == null || standby == null) return;
+    if (oldActive == null || _standbyFadePlayer == null) return;
     if (index < 0 || index >= _queue.length) return;
     _swapPlayIntent = playWhenReady ?? _crossfadeShouldPlay;
     _currentIndex = index;
@@ -1154,11 +1227,15 @@ class AudioPlayerService {
     if (resolvedOrderPos >= 0) _orderPos = resolvedOrderPos;
     await oldActive.pause();
     if (generation != _rampGeneration) return;
+    final AudioPlayer standby;
     try {
-      await standby.setVolume(1);
-      await standby.setAudioSource(
-        AudioSource.uri(audioUriForPath(_queue[index].filePath)),
+      standby = await _loadFadePlayer(
+        _queue[index].filePath,
+        isPlayerA: !_fadeActiveIsA,
+        stillWanted: () => generation == _rampGeneration,
       );
+      if (generation != _rampGeneration) return;
+      await standby.setVolume(1);
       if (generation != _rampGeneration) return;
       unawaited(_syncEffectsForPlayer(standby));
       await standby.seek(Duration.zero);
@@ -1168,8 +1245,7 @@ class AudioPlayerService {
       _errorIndexController.add(index);
       _consecutiveErrorSkips++;
       if (!shouldKeepSkippingAfterError(_consecutiveErrorSkips)) {
-        _swapPlayIntent = null;
-        _currentIndexController.add(_currentIndex);
+        _abandonSwap();
         return;
       }
       await _skipToNextAfterError(playWhenReady: _crossfadeShouldPlay);
@@ -1189,12 +1265,18 @@ class AudioPlayerService {
     _currentIndexController.add(_currentIndex);
   }
 
+  /// Gives up on a track change, leaving whatever the active player is doing.
+  void _abandonSwap() {
+    _swapPlayIntent = null;
+    _playingController.add(_activeFadePlayer?.playing ?? false);
+    _currentIndexController.add(_currentIndex);
+  }
+
   Future<void> _skipToNextAfterError({required bool playWhenReady}) async {
     var nextPos = _orderPos + 1;
     if (nextPos >= _order.length) {
       if (_repeatMode != RepeatMode.all || _order.isEmpty) {
-        _swapPlayIntent = null;
-        _currentIndexController.add(_currentIndex);
+        _abandonSwap();
         return;
       }
       nextPos = 0;

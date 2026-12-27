@@ -56,7 +56,8 @@ class RhythmTilePainter extends CustomPainter {
     this.activeHolds = const {},
     this.activeHoldsBuilder,
     super.repaint,
-  }) : _accent = _computeAccent(color);
+  }) : _accent = _computeAccent(color),
+       _held = heldColorFor(color);
 
   final List<GameTile> tiles;
   final double Function() nowMs;
@@ -83,6 +84,19 @@ class RhythmTilePainter extends CustomPainter {
 
   /// Precomputed two-tone partner: hue +42°, a little lighter.
   final Color _accent;
+
+  final Color _held;
+
+  /// The colour a long tile turns while it is held: gold, or cyan when the
+  /// board itself is close to gold. The accent is only a shade away from the
+  /// board colour, so it did not read as "you've got it".
+  static Color heldColorFor(Color board) {
+    const gold = Color(0xFFFFC400);
+    const cyan = Color(0xFF00E5FF);
+    final gap = (HSLColor.fromColor(board).hue - HSLColor.fromColor(gold).hue)
+        .abs();
+    return math.min(gap, 360 - gap) < 45 ? cyan : gold;
+  }
 
   static Color _computeAccent(Color color) {
     final hsl = HSLColor.fromColor(color);
@@ -246,16 +260,11 @@ class RhythmTilePainter extends CustomPainter {
           Offset(0, top),
           Offset(0, top + length),
           isHeld
-              ? [
-                  Colors.white.withValues(alpha: 0.95),
-                  _accent,
-                  color.withValues(alpha: 0.95),
-                ]
+              ? [_held, Color.lerp(_held, Colors.white, 0.45)!]
               : [
                   Color.lerp(color, _accent, level * 0.8) ?? color,
                   color.withValues(alpha: 0.82),
                 ],
-          isHeld ? const [0.0, 0.4, 1.0] : null,
         );
 
       // Glow only for the strong hits or when actively held.
@@ -263,11 +272,22 @@ class RhythmTilePainter extends CustomPainter {
         canvas.drawRRect(
           rect,
           Paint()
-            ..color = _accent.withValues(alpha: isHeld ? 0.65 : 0.45)
+            ..color = (isHeld ? _held : _accent).withValues(
+              alpha: isHeld ? 0.8 : 0.45,
+            )
             ..maskFilter = MaskFilter.blur(BlurStyle.normal, isHeld ? 12 : 8),
         );
       }
       canvas.drawRRect(rect, body);
+      if (isHeld) {
+        canvas.drawRRect(
+          rect,
+          Paint()
+            ..color = Colors.white
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3,
+        );
+      }
 
       // Distinctive visual for hold tiles: longitudinal center track + head indicator
       if (tile.isHoldTile && length > 44) {
@@ -329,8 +349,8 @@ class RhythmTilePainter extends CustomPainter {
         beamRect,
         Paint()
           ..shader = ui.Gradient.linear(Offset(0, topY), Offset(0, hitLineY), [
-            _accent.withValues(alpha: 0.05),
-            _accent.withValues(alpha: 0.30),
+            _held.withValues(alpha: 0.05),
+            _held.withValues(alpha: 0.30),
           ]),
       );
 
@@ -341,7 +361,7 @@ class RhythmTilePainter extends CustomPainter {
         Offset(cx, cy),
         outerRadius,
         Paint()
-          ..color = _accent.withValues(alpha: 0.35 + pulse * 0.25)
+          ..color = _held.withValues(alpha: 0.35 + pulse * 0.25)
           ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10),
       );
 

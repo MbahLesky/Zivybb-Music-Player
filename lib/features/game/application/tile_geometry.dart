@@ -36,6 +36,17 @@ class GameTile {
 
   /// Whether this tile requires a tap-and-hold rather than a single tap.
   bool get isHoldTile => TileGeometry.isHoldTile(sustain);
+
+  GameTile withSustain(Duration sustain) => GameTile(
+    id: id,
+    lane: lane,
+    spawnMs: spawnMs,
+    hitMs: hitMs,
+    travelMs: travelMs,
+    sustain: sustain,
+    level: level,
+    strength: strength,
+  );
 }
 
 /// Pure layout maths for the board, kept out of the painter so it can be

@@ -20,6 +20,7 @@ import '../application/game_clock.dart';
 import '../application/game_scoring.dart';
 import '../application/simulated_beat_source.dart';
 import '../application/tile_geometry.dart';
+import '../application/tile_planner.dart';
 import 'rhythm_tile_painter.dart';
 
 /// Rhythm mode: tap the tiles the music throws at you.
@@ -795,7 +796,9 @@ class _TileFieldState extends ConsumerState<_TileField>
     if (_tiles.length >= math.min(_maxTiles, _difficulty.maxLiveTiles)) return;
     final now = _clock.nowMs;
     final hitMs = hitAtMs ?? now + _travel.inMilliseconds;
-    _tiles.add(
+    TilePlanner.place(
+      _tiles,
+      isHeld: _isTileHeld,
       GameTile(
         id: _nextTileId++,
         lane: event.lane.clamp(0, _laneCount - 1),

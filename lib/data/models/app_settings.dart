@@ -74,11 +74,12 @@ enum RhythmDifficulty {
     RhythmDifficulty.hard => 1.55,
   };
 
-  /// Cap on simultaneous live tiles on the board.
+  /// Cap on simultaneous live tiles on the board. Low, because the game is
+  /// played with two thumbs and a fuller board can't be read in time.
   int get maxLiveTiles => switch (this) {
-    RhythmDifficulty.easy => 10,
-    RhythmDifficulty.medium => 14,
-    RhythmDifficulty.hard => 20,
+    RhythmDifficulty.easy => 3,
+    RhythmDifficulty.medium => 4,
+    RhythmDifficulty.hard => 6,
   };
 
   /// Base beat period when falling back to the simulated beat source.

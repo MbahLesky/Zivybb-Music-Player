@@ -203,12 +203,13 @@ class VisualizerMath {
     ];
   }
 
-  /// Moves each of [references] towards the matching band in [bands]:
-  /// quickly when the band is louder, slowly when it is quieter.
+  /// Moves each of [references] towards the matching band in [bands]: at once
+  /// when the band is louder, slowly when it is quieter. A reference that
+  /// lagged behind a rise would be below its band, and dividing by it pins the
+  /// bar at full height for as long as it takes to catch up.
   static List<double> followBands(
     List<double> references,
     List<double> bands, {
-    required double rise,
     required double fall,
   }) {
     if (references.length != bands.length) {
@@ -218,8 +219,8 @@ class VisualizerMath {
       for (var i = 0; i < bands.length; i++)
         () {
           final target = bands[i].isFinite ? bands[i] : 0.0;
-          final rate = target > references[i] ? rise : fall;
-          return references[i] + (target - references[i]) * rate.clamp(0, 1);
+          if (target >= references[i]) return target;
+          return references[i] + (target - references[i]) * fall.clamp(0, 1);
         }(),
     ];
   }

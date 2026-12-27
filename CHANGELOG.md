@@ -19,12 +19,21 @@ range of work rather than a single release.
 ### Changed
 - **Rewinding or repeating a song in rhythm mode starts a new run**, so a high
   score always comes from a single playthrough.
+- **Rhythm mode is playable with two thumbs.** No more than two tiles ever need
+  a finger at once, and fewer come down together.
+- **A long tile turns gold with a white outline while you hold it**, so you can
+  see the press was caught.
 - A missing file is only re-linked to one of the same length, so two different
   tracks both called `01.mp3` are no longer mistaken for each other.
 
 ### Fixed
+- **Skipping a song with crossfade on no longer stops the music** on phones that
+  refuse a second equalizer (seen on a Galaxy S20 FE). The equalizer failure was
+  taken for a broken file, so songs were passed over until playback gave up.
 - **Skipping quickly with crossfade on** no longer leaves the player paused, and
   pausing or playing while a track is changing is respected.
+- Rhythm tiles in the same lane no longer land on top of each other.
+- The visualizer's bars no longer stick at full height when the music swells.
 - Restoring a backup that holds two playlists with the same name keeps both,
   instead of folding them into one.
 - A moved file that the device has renumbered no longer shows up twice. The
