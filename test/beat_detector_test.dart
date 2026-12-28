@@ -229,13 +229,13 @@ void main() {
     test(
       'low-energy beats produce fewer and shorter tiles than loud beats',
       () {
-        List<BeatEvent> runWithLevel(double peakLevel) {
+        List<BeatEvent> runWithLevel(double peakLevel, {int pulseFrames = 2}) {
           final quiet = _bands(level: 0.02);
           final frames = <List<double>>[
             ...List.generate(16, (_) => quiet),
             for (var pulse = 0; pulse < 10; pulse++) ...[
-              _bands(level: 0.02, lane: 0, laneLevel: peakLevel),
-              _bands(level: 0.02, lane: 0, laneLevel: peakLevel),
+              for (var i = 0; i < pulseFrames; i++)
+                _bands(level: 0.02, lane: 0, laneLevel: peakLevel),
               ...List.generate(4, (_) => quiet), // 200ms gap between pulses
             ],
             ...List.generate(12, (_) => quiet),
@@ -249,19 +249,23 @@ void main() {
         expect(softEvents, isNotEmpty);
         expect(softEvents.length, lessThan(loudEvents.length));
         expect(softEvents.first.sustain, lessThan(loudEvents.first.sustain));
+
+        // Very short beats all get the minimum height, so compare longer ones.
+        final softHeld = runWithLevel(0.20, pulseFrames: 4);
+        final loudHeld = runWithLevel(0.92, pulseFrames: 4);
         expect(
           TileGeometry.lengthPx(
-            sustain: softEvents.first.sustain,
+            sustain: softHeld.first.sustain,
             travelMs: 1300,
             hitLineY: 600,
-            level: softEvents.first.level,
+            level: softHeld.first.level,
           ),
           lessThan(
             TileGeometry.lengthPx(
-              sustain: loudEvents.first.sustain,
+              sustain: loudHeld.first.sustain,
               travelMs: 1300,
               hitLineY: 600,
-              level: loudEvents.first.level,
+              level: loudHeld.first.level,
             ),
           ),
         );
@@ -509,6 +513,7 @@ void main() {
       );
       expect(long, greaterThan(stab));
       expect(stab, TileGeometry.minimumLengthPx);
+      expect(stab, 48);
     });
 
     test('expiry flips just after the good window closes', () {

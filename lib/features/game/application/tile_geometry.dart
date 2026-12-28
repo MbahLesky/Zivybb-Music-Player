@@ -57,7 +57,7 @@ abstract final class TileGeometry {
 
   /// Shortest a tile may be drawn, so even a soft beat stays thumb-sized while
   /// reading clearly shorter than a loud beat.
-  static const minimumLengthPx = 36.0;
+  static const minimumLengthPx = 48.0;
 
   /// Threshold for a tile to be classified as a hold (long) tile.
   static const holdThreshold = Duration(milliseconds: 280);

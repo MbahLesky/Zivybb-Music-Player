@@ -21,6 +21,7 @@ range of work rather than a single release.
   score always comes from a single playthrough.
 - **Rhythm mode is playable with two thumbs.** No more than two tiles ever need
   a finger at once, and fewer come down together.
+- **The shortest tiles are taller** (48 dp, was 36), so they are easier to hit.
 - **A long tile turns gold with a white outline while you hold it**, so you can
   see the press was caught.
 - A missing file is only re-linked to one of the same length, so two different
