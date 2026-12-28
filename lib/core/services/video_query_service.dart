@@ -16,7 +16,7 @@ class VideoQueryService {
   VideoQueryService({MethodChannel? channel})
     : _channel = channel ?? const MethodChannel(_channelName);
 
-  static const _channelName = 'com.lespa.zivybb/video_query';
+  static const _channelName = 'com.iamlespa.zivybb/video_query';
 
   final MethodChannel _channel;
 

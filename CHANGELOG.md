@@ -10,6 +10,15 @@ The 1.0.0 and 1.1.0 sections below are reconstructed from git history — the ve
 number was not maintained per-change before this policy existed, so they summarise a
 range of work rather than a single release.
 
+## 2.0.0 — 2026-12-28
+
+### Changed
+- **New app ID: `com.iamlespa.zivybb`** (was `com.lespa.zivybb.zivybb`), to match
+  the iamlespa.com domain. Android treats this as a different app, so it installs
+  next to 1.5.0 or earlier instead of updating it. To move across: export a backup
+  from the old app, import it here (Settings ▸ Backup & Restore), then uninstall
+  the old one.
+
 ## 1.5.0 — 2026-12-26
 
 ### Added

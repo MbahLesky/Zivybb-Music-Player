@@ -1,4 +1,4 @@
-package com.lespa.zivybb.zivybb
+package com.iamlespa.zivybb
 
 import android.content.ContentUris
 import android.content.Intent
@@ -146,6 +146,6 @@ class MainActivity : AudioServiceActivity() {
     }
 
     private companion object {
-        const val VIDEO_CHANNEL = "com.lespa.zivybb/video_query"
+        const val VIDEO_CHANNEL = "com.iamlespa.zivybb/video_query"
     }
 }

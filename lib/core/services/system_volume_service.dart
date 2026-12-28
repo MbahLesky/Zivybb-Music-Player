@@ -12,7 +12,7 @@ class SystemVolumeService {
   SystemVolumeService({MethodChannel? channel})
     : _channel = channel ?? const MethodChannel(_channelName);
 
-  static const _channelName = 'com.lespa.zivybb/system_volume';
+  static const _channelName = 'com.iamlespa.zivybb/system_volume';
 
   final MethodChannel _channel;
 

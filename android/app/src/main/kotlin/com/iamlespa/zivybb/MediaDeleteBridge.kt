@@ -1,4 +1,4 @@
-package com.lespa.zivybb.zivybb
+package com.iamlespa.zivybb
 
 import android.app.Activity
 import android.app.RecoverableSecurityException
@@ -40,7 +40,7 @@ class MediaDeleteBridge(
 ) : MethodChannel.MethodCallHandler {
 
     companion object {
-        private const val CHANNEL = "com.lespa.zivybb/media_delete"
+        private const val CHANNEL = "com.iamlespa.zivybb/media_delete"
 
         /** Distinct enough not to collide with any plugin's own codes. */
         const val REQUEST_CODE = 0x5A11

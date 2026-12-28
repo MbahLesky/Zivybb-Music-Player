@@ -1,4 +1,4 @@
-package com.lespa.zivybb.zivybb
+package com.iamlespa.zivybb
 
 import android.media.audiofx.Visualizer
 import io.flutter.plugin.common.BinaryMessenger
@@ -30,8 +30,8 @@ class AudioVisualizerBridge(messenger: BinaryMessenger) :
     MethodChannel.MethodCallHandler, EventChannel.StreamHandler {
 
     companion object {
-        private const val METHOD_CHANNEL = "com.lespa.zivybb/visualizer"
-        private const val EVENT_CHANNEL = "com.lespa.zivybb/visualizer_events"
+        private const val METHOD_CHANNEL = "com.iamlespa.zivybb/visualizer"
+        private const val EVENT_CHANNEL = "com.iamlespa.zivybb/visualizer_events"
 
         /** Number of bands handed to Dart. Matches the visualizer's bar count. */
         private const val BAND_COUNT = 32

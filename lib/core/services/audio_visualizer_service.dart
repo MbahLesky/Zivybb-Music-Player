@@ -12,8 +12,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 /// waveform. Android-only: every method is a safe no-op elsewhere, and the
 /// caller falls back to the simulation.
 class AudioVisualizerService {
-  static const _methods = MethodChannel('com.lespa.zivybb/visualizer');
-  static const _events = EventChannel('com.lespa.zivybb/visualizer_events');
+  static const _methods = MethodChannel('com.iamlespa.zivybb/visualizer');
+  static const _events = EventChannel('com.iamlespa.zivybb/visualizer_events');
 
   /// Number of bands the native side emits. Mirrors `BAND_COUNT` there.
   static const bandCount = 32;

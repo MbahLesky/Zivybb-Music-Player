@@ -37,7 +37,7 @@ class MediaDeleteService {
   MediaDeleteService({MethodChannel? channel})
     : _channel = channel ?? const MethodChannel(_channelName);
 
-  static const _channelName = 'com.lespa.zivybb/media_delete';
+  static const _channelName = 'com.iamlespa.zivybb/media_delete';
 
   final MethodChannel _channel;
 

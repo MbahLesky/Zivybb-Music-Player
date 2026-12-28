@@ -58,7 +58,7 @@ void main() {
   });
 
   group('MediaDeleteService', () {
-    const channel = MethodChannel('com.lespa.zivybb/media_delete');
+    const channel = MethodChannel('com.iamlespa.zivybb/media_delete');
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 

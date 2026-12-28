@@ -1,4 +1,4 @@
-package com.lespa.zivybb.zivybb
+package com.iamlespa.zivybb
 
 import android.content.Context
 import android.media.AudioManager
@@ -64,6 +64,6 @@ class SystemVolumeBridge(
     }
 
     private companion object {
-        const val CHANNEL = "com.lespa.zivybb/system_volume"
+        const val CHANNEL = "com.iamlespa.zivybb/system_volume"
     }
 }
