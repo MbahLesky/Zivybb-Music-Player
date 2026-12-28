@@ -68,6 +68,16 @@ class SettingsRepository {
     );
   }
 
+  Future<void> setThemeStyleName(String styleName) {
+    return _upsert(
+      SettingsCompanion.insert(
+        id: Settings.singletonId,
+        themeStyleName: Value(styleName),
+      ),
+      onConflict: (_) => SettingsCompanion(themeStyleName: Value(styleName)),
+    );
+  }
+
   Future<void> setCrossfadeEnabled(bool enabled) {
     return _upsert(
       SettingsCompanion.insert(
@@ -232,6 +242,27 @@ class SettingsRepository {
     );
   }
 
+  Future<void> setRhythmDifficulty(RhythmDifficulty difficulty) {
+    return _upsert(
+      SettingsCompanion.insert(
+        id: Settings.singletonId,
+        rhythmDifficulty: Value(difficulty.name),
+      ),
+      onConflict: (_) =>
+          SettingsCompanion(rhythmDifficulty: Value(difficulty.name)),
+    );
+  }
+
+  Future<void> setRhythmFullScreen(bool enabled) {
+    return _upsert(
+      SettingsCompanion.insert(
+        id: Settings.singletonId,
+        rhythmFullScreen: Value(enabled),
+      ),
+      onConflict: (_) => SettingsCompanion(rhythmFullScreen: Value(enabled)),
+    );
+  }
+
   /// Writes the whole [LibrarySourceFilter] at once. Its three parts are always
   /// changed together from the Library Sources screen, and each write kicks
   /// off a rescan — one write means one rescan.
@@ -270,6 +301,7 @@ class SettingsRepository {
       manualThemeOverride: Value(settings.manualThemeOverride?.name),
       themeSeedColorHex: Value(settings.themeSeedColorHex),
       visualizerColorHex: Value(settings.visualizerColorHex),
+      themeStyleName: Value(settings.themeStyleName),
       crossfadeEnabled: Value(settings.crossfadeEnabled),
       crossfadeDurationMs: Value(settings.crossfadeDuration.inMilliseconds),
       currentEqualizerPresetId: Value(settings.currentEqualizerPresetId),
@@ -297,6 +329,8 @@ class SettingsRepository {
         settings.librarySourceFilter.overridesToJson(),
       ),
       compactNowPlaying: Value(settings.compactNowPlaying),
+      rhythmDifficulty: Value(settings.rhythmDifficulty.name),
+      rhythmFullScreen: Value(settings.rhythmFullScreen),
     );
     return _upsert(row, onConflict: (_) => row);
   }
@@ -312,6 +346,13 @@ class SettingsRepository {
     return VisualizerPlacement.belowControls;
   }
 
+  static RhythmDifficulty _difficultyFrom(String name) {
+    for (final difficulty in RhythmDifficulty.values) {
+      if (difficulty.name == name) return difficulty;
+    }
+    return RhythmDifficulty.medium;
+  }
+
   Future<void> _upsert(
     SettingsCompanion insertable, {
     required Insertable<SettingsRow> Function($SettingsTable old) onConflict,
@@ -321,19 +362,33 @@ class SettingsRepository {
         .insert(insertable, onConflict: DoUpdate(onConflict));
   }
 
+  static ThemeOverride? _themeOverrideFrom(String? name) {
+    if (name == null) return null;
+    for (final value in ThemeOverride.values) {
+      if (value.name == name) return value;
+    }
+    return null;
+  }
+
+  static VisualizerStyle _visualizerStyleFrom(String name) {
+    for (final style in VisualizerStyle.values) {
+      if (style.name == name) return style;
+    }
+    return VisualizerStyle.bars;
+  }
+
   AppSettings _toSettings(SettingsRow? row) {
     if (row == null) return const AppSettings();
     return AppSettings(
       adaptiveDarkModeEnabled: row.adaptiveDarkModeEnabled,
-      manualThemeOverride: row.manualThemeOverride == null
-          ? null
-          : ThemeOverride.values.byName(row.manualThemeOverride!),
+      manualThemeOverride: _themeOverrideFrom(row.manualThemeOverride),
       themeSeedColorHex: row.themeSeedColorHex,
       visualizerColorHex: row.visualizerColorHex,
+      themeStyleName: row.themeStyleName,
       crossfadeEnabled: row.crossfadeEnabled,
       crossfadeDuration: Duration(milliseconds: row.crossfadeDurationMs),
       currentEqualizerPresetId: row.currentEqualizerPresetId,
-      visualizerStyle: VisualizerStyle.values.byName(row.visualizerStyle),
+      visualizerStyle: _visualizerStyleFrom(row.visualizerStyle),
       showAlbumArtInMiniPlayer: row.showAlbumArtInMiniPlayer,
       showVisualizerInMiniPlayer: row.showVisualizerInMiniPlayer,
       showAlbumArtInNowPlaying: row.showAlbumArtInNowPlaying,
@@ -351,6 +406,8 @@ class SettingsRepository {
       realVisualizerEnabled: row.realVisualizerEnabled,
       librarySourceFilter: _librarySourceFilterFrom(row),
       compactNowPlaying: row.compactNowPlaying,
+      rhythmDifficulty: _difficultyFrom(row.rhythmDifficulty),
+      rhythmFullScreen: row.rhythmFullScreen,
     );
   }
 

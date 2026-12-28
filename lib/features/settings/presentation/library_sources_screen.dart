@@ -4,10 +4,13 @@ import 'package:path/path.dart' as p;
 
 import '../../../data/models/app_settings.dart';
 import '../../../data/models/library_source_filter.dart';
+import '../../../data/repositories/song_repository.dart';
 import '../../../shared/widgets/glass_card.dart';
 import '../../../shared/widgets/gradient_app_bar.dart';
 import '../../../shared/widgets/mini_player.dart';
 import '../../library/application/library_controller.dart';
+import '../../playback/application/playback_controller.dart';
+import '../../playlists/application/vibe_playlist_generator.dart';
 import '../application/settings_controller.dart';
 
 /// Chooses which of the device's audio files Zivybb treats as music
@@ -184,6 +187,11 @@ class LibrarySourcesScreen extends ConsumerWidget {
         .read(settingsControllerProvider.notifier)
         .setLibrarySourceFilter(filter);
     await ref.read(libraryControllerProvider.notifier).refresh();
+    await ref.read(vibePlaylistGeneratorProvider).regenerateAll();
+    final remaining = await ref.read(songRepositoryProvider).allSongs();
+    await ref.read(playbackControllerProvider.notifier).pruneSongsNotIn({
+      for (final song in remaining) song.id,
+    });
   }
 
   static String _durationLabel(Duration duration) =>

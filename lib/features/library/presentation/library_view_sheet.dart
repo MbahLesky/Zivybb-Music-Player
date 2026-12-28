@@ -158,9 +158,15 @@ class _VibeFolderFilter extends ConsumerWidget {
         ref.watch(vibeCategoriesStreamProvider).value ?? const [];
     if (categories.isEmpty) return const SizedBox.shrink();
     final view = ref.watch(libraryViewProvider);
+    // A vibe folder deleted elsewhere would leave a stale ID in the filter
+    // with no matching item, which DropdownButton asserts on.
+    final selected = categories.any((c) => c.id == view.vibeCategoryId)
+        ? view.vibeCategoryId
+        : null;
 
     return DropdownButtonFormField<String?>(
-      initialValue: view.vibeCategoryId,
+      key: ValueKey(selected),
+      initialValue: selected,
       isExpanded: true,
       decoration: const InputDecoration(
         labelText: 'Vibe folder',
@@ -209,6 +215,7 @@ class _DeviceFolderFilter extends ConsumerWidget {
         : null;
 
     return DropdownButtonFormField<String?>(
+      key: ValueKey(selected),
       initialValue: selected,
       isExpanded: true,
       decoration: const InputDecoration(
@@ -268,6 +275,12 @@ class _LibraryViewControlsState extends ConsumerState<LibraryViewControls> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final query = ref.watch(librarySearchQueryProvider);
+    if (_controller.text != query) {
+      _controller.value = TextEditingValue(
+        text: query,
+        selection: TextSelection.collapsed(offset: query.length),
+      );
+    }
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 4, 8),
@@ -348,7 +361,10 @@ class LibraryViewButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final view = ref.watch(libraryViewProvider);
-    final count = view.activeFilterCount;
+    final effectiveView = showFolderFilter
+        ? view
+        : view.copyWith(deviceFolder: null);
+    final count = effectiveView.activeFilterCount;
     final scheme = Theme.of(context).colorScheme;
 
     return IconButton(

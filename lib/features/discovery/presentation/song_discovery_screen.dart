@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../shared/widgets/gradient_app_bar.dart';
 import '../../../shared/widgets/gradient_card.dart';
 import '../../../shared/widgets/mini_player.dart';
+import '../../library/application/library_controller.dart';
 import '../../playback/application/playback_controller.dart';
 import '../../playlists/presentation/save_to_playlist_sheet.dart';
 import '../application/discovery_controller.dart';
@@ -33,8 +34,16 @@ class SongDiscoveryScreen extends ConsumerWidget {
       body: feed.when(
         data: (songs) {
           if (songs.isEmpty) {
-            return const Center(
-              child: Text('Play a few songs to unlock discovery picks.'),
+            final librarySongs =
+                ref.watch(libraryStreamProvider).value ?? const [];
+            final message = librarySongs.isEmpty
+                ? 'No songs in your library yet. Scan your device for music to start discovering tracks.'
+                : 'No playable songs available for discovery.';
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Text(message, textAlign: TextAlign.center),
+              ),
             );
           }
           return RefreshIndicator(
@@ -63,7 +72,7 @@ class SongDiscoveryScreen extends ConsumerWidget {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              '${song.artist} — ${song.album}',
+                              song.displaySubtitle,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: Theme.of(context).textTheme.bodySmall,
@@ -77,6 +86,40 @@ class SongDiscoveryScreen extends ConsumerWidget {
                         onPressed: () => ref
                             .read(playbackControllerProvider.notifier)
                             .playQueue(songs, startIndex: index),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.playlist_play),
+                        tooltip: 'Play next',
+                        onPressed: () async {
+                          await ref
+                              .read(playbackControllerProvider.notifier)
+                              .playNextSong(song);
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('Playing "${song.title}" next.'),
+                              ),
+                            );
+                          }
+                        },
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.add_to_queue_outlined),
+                        tooltip: 'Add to queue',
+                        onPressed: () async {
+                          await ref
+                              .read(playbackControllerProvider.notifier)
+                              .addSongToQueue(song);
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  'Added "${song.title}" to queue.',
+                                ),
+                              ),
+                            );
+                          }
+                        },
                       ),
                       IconButton(
                         icon: const Icon(Icons.playlist_add),

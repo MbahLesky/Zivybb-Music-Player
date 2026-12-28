@@ -8,5 +8,6 @@ abstract final class AppRoutes {
   static const fullScreenVisualizer = '/now-playing/visualizer';
   static const rhythmGame = '/now-playing/rhythm';
   static const discovery = '/discovery';
+  static const listeningStats = '/listening-stats';
   static const settings = '/settings';
 }

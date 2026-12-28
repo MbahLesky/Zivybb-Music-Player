@@ -176,6 +176,55 @@ class VisualizerMath {
     ];
   }
 
+  /// Like [normalise], but each band is scaled against its *own* rolling
+  /// peak in [bandReferences] as well as the overall [globalReference].
+  ///
+  /// Music is bass-heavy, so normalising every band against one shared peak
+  /// leaves the low (left-hand) bars tall and the high ones flat. Dividing by
+  /// each band's own recent peak lets the treble move as much as the bass.
+  /// The divisor never drops below [globalShare] of the global peak or
+  /// [quietFloor], so a near-silent band is not blown up into noise.
+  static List<double> normaliseBalanced(
+    List<double> bands,
+    List<double> bandReferences,
+    double globalReference, {
+    double globalShare = 0.35,
+    double quietFloor = 0.08,
+  }) {
+    if (globalReference <= quietFloor) return bands;
+    final minimum = math.max(globalReference * globalShare, quietFloor);
+    return [
+      for (var i = 0; i < bands.length; i++)
+        () {
+          final band = bands[i].isFinite ? bands[i] : 0.0;
+          final own = i < bandReferences.length ? bandReferences[i] : 0.0;
+          return (band / math.max(own, minimum)).clamp(0.0, 1.0);
+        }(),
+    ];
+  }
+
+  /// Moves each of [references] towards the matching band in [bands]: at once
+  /// when the band is louder, slowly when it is quieter. A reference that
+  /// lagged behind a rise would be below its band, and dividing by it pins the
+  /// bar at full height for as long as it takes to catch up.
+  static List<double> followBands(
+    List<double> references,
+    List<double> bands, {
+    required double fall,
+  }) {
+    if (references.length != bands.length) {
+      return [for (final band in bands) band.isFinite ? band : 0.0];
+    }
+    return [
+      for (var i = 0; i < bands.length; i++)
+        () {
+          final target = bands[i].isFinite ? bands[i] : 0.0;
+          if (target >= references[i]) return target;
+          return references[i] + (target - references[i]) * fall.clamp(0, 1);
+        }(),
+    ];
+  }
+
   /// The largest finite value in [values], or 0.
   static double peakOf(List<double> values) {
     var peak = 0.0;

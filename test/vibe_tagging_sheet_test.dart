@@ -21,6 +21,7 @@ const _song = Song(
 /// bottom sheet on a phone-sized viewport.
 Future<AppDatabase> _databaseWith(int count) async {
   final database = AppDatabase.connect(NativeDatabase.memory());
+  addTearDown(database.close);
 
   for (final (index, id) in ['mood', 'place'].indexed) {
     await database

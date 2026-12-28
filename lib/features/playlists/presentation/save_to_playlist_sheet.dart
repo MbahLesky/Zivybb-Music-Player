@@ -5,13 +5,17 @@ import '../../../data/models/song.dart';
 import '../../../data/repositories/playlist_repository.dart';
 import '../application/playlist_controller.dart';
 
-/// Lets the user save a single song into one or more playlists, creating a
+/// Lets the user save one or more songs into a playlist, creating a
 /// new one inline if needed. The mirror image of [AddSongsSheet], which
 /// picks songs for one already-open playlist.
 class SaveToPlaylistSheet extends ConsumerWidget {
-  const SaveToPlaylistSheet({super.key, required this.song});
+  SaveToPlaylistSheet({super.key, Song? song, List<Song>? songs})
+    : assert(song != null || (songs != null && songs.isNotEmpty)),
+      songs = songs ?? [song!];
 
-  final Song song;
+  final List<Song> songs;
+
+  Song get song => songs.first;
 
   static Future<void> show(BuildContext context, Song song) {
     return showModalBottomSheet<void>(
@@ -21,9 +25,21 @@ class SaveToPlaylistSheet extends ConsumerWidget {
     );
   }
 
+  static Future<void> showMultiple(BuildContext context, List<Song> songs) {
+    if (songs.isEmpty) return Future.value();
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => SaveToPlaylistSheet(songs: songs),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final playlists = ref.watch(playlistsStreamProvider);
+    final heading = songs.length == 1
+        ? 'Save "${song.title}" to playlist'
+        : 'Save ${songs.length} songs to playlist';
 
     return DraggableScrollableSheet(
       expand: false,
@@ -34,7 +50,7 @@ class SaveToPlaylistSheet extends ConsumerWidget {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
               child: Text(
-                'Save "${song.title}" to playlist',
+                heading,
                 style: Theme.of(context).textTheme.titleMedium,
               ),
             ),
@@ -86,17 +102,24 @@ class SaveToPlaylistSheet extends ConsumerWidget {
     WidgetRef ref,
     String playlistId,
   ) async {
-    await ref.read(playlistRepositoryProvider).addSong(playlistId, song.id);
+    final repo = ref.read(playlistRepositoryProvider);
+    await repo.addSongs(playlistId, songs.map((item) => item.id));
     if (!context.mounted) return;
     Navigator.of(context).pop();
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Added to playlist')));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          songs.length == 1
+              ? 'Added to playlist'
+              : 'Added ${songs.length} songs to playlist',
+        ),
+      ),
+    );
   }
 
   Future<void> _createAndSave(BuildContext context, WidgetRef ref) async {
     final name = await _promptForName(context);
-    if (name == null || name.isEmpty) return;
+    if (name == null || name.isEmpty || !context.mounted) return;
     final playlist = await ref
         .read(playlistRepositoryProvider)
         .createPlaylist(name);
@@ -105,27 +128,51 @@ class SaveToPlaylistSheet extends ConsumerWidget {
   }
 
   Future<String?> _promptForName(BuildContext context) {
-    final controller = TextEditingController();
     return showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('New playlist'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: 'Playlist name'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
-            child: const Text('Save'),
-          ),
-        ],
+      builder: (_) => const _NewPlaylistNameDialog(),
+    );
+  }
+}
+
+class _NewPlaylistNameDialog extends StatefulWidget {
+  const _NewPlaylistNameDialog();
+
+  @override
+  State<_NewPlaylistNameDialog> createState() => _NewPlaylistNameDialogState();
+}
+
+class _NewPlaylistNameDialogState extends State<_NewPlaylistNameDialog> {
+  final TextEditingController _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    Navigator.of(context).pop(_controller.text.trim());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('New playlist'),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => _submit(),
+        decoration: const InputDecoration(hintText: 'Playlist name'),
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        TextButton(onPressed: _submit, child: const Text('Save')),
+      ],
     );
   }
 }

@@ -121,6 +121,10 @@ class Songs extends Table {
   /// leaves the column empty on some devices.
   DateTimeColumn get dateAdded => dateTime().nullable()();
 
+  /// Custom or synchronized `.lrc` lyrics stored for this track in Zivybb's
+  /// cache. Falls back to a sidecar `.lrc`/`.txt` file when null.
+  TextColumn get lyrics => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -349,6 +353,19 @@ class Settings extends Table {
   BoolColumn get compactNowPlaying =>
       boolean().withDefault(const Constant(false))();
 
+  /// The active visual theme family — an `AppThemeStyle` enum name.
+  TextColumn get themeStyleName =>
+      text().withDefault(const Constant('aurora'))();
+
+  /// The active Rhythm Mode difficulty — a `RhythmDifficulty` enum name.
+  TextColumn get rhythmDifficulty =>
+      text().withDefault(const Constant('medium'))();
+
+  /// Rhythm Mode board fills the whole screen instead of sharing it with the
+  /// artwork panel.
+  BoolColumn get rhythmFullScreen =>
+      boolean().withDefault(const Constant(false))();
+
   @override
   Set<Column> get primaryKey => {id};
 
@@ -386,11 +403,14 @@ class AppDatabase extends _$AppDatabase {
   // those versions, so the steps below are all guarded by what the database
   // actually contains, and v12 converges the two histories.
   @override
-  int get schemaVersion => 16;
+  int get schemaVersion => 21;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-    onCreate: (m) => m.createAll(),
+    onCreate: (m) async {
+      await m.createAll();
+      await _createIndexes();
+    },
     onUpgrade: (m, from, to) async {
       // The Mood → Vibe rename (v9) runs before the versioned steps so every
       // older step below can target the new table/column names no matter
@@ -497,6 +517,7 @@ class AppDatabase extends _$AppDatabase {
               columnTransformer: {
                 songs.isVideo: const Constant(false),
                 songs.dateAdded: const Constant<DateTime>(null),
+                songs.lyrics: const Constant<String>(null),
               },
             ),
           );
@@ -623,6 +644,29 @@ class AppDatabase extends _$AppDatabase {
           await m.addColumn(settings, settings.compactNowPlaying);
         }
       }
+      if (from < 17) {
+        if (!await _hasColumn(m, 'settings', 'theme_style_name')) {
+          await m.addColumn(settings, settings.themeStyleName);
+        }
+      }
+      if (from < 18) {
+        if (!await _hasColumn(m, 'songs', 'lyrics')) {
+          await m.addColumn(songs, songs.lyrics);
+        }
+      }
+      if (from < 19) {
+        if (!await _hasColumn(m, 'settings', 'rhythm_difficulty')) {
+          await m.addColumn(settings, settings.rhythmDifficulty);
+        }
+      }
+      if (from < 20) {
+        if (!await _hasColumn(m, 'settings', 'rhythm_full_screen')) {
+          await m.addColumn(settings, settings.rhythmFullScreen);
+        }
+      }
+      if (from < 21) {
+        await _createIndexes();
+      }
     },
     beforeOpen: (details) async {
       // SQLite enforces foreign keys only when this pragma is on, and it
@@ -638,8 +682,35 @@ class AppDatabase extends _$AppDatabase {
       // enforcement off, which is what lets it recreate `songs` without
       // tripping the references pointing at it.
       await customStatement('PRAGMA foreign_keys = ON');
+      // Enable Write-Ahead Logging for smoother concurrent reads/writes during
+      // playback and background rescans (no-op for in-memory test databases).
+      try {
+        await customStatement('PRAGMA journal_mode = WAL');
+      } catch (_) {}
     },
   );
+
+  /// Creates secondary indexes on the hot query and join columns so library
+  /// filters, playlist joins, vibe lookups, and leaderboards avoid full scans.
+  Future<void> _createIndexes() async {
+    const statements = [
+      'CREATE INDEX IF NOT EXISTS idx_songs_file_path ON songs (file_path)',
+      'CREATE INDEX IF NOT EXISTS idx_songs_is_liked ON songs (is_liked)',
+      'CREATE INDEX IF NOT EXISTS idx_songs_is_missing ON songs (is_missing)',
+      'CREATE INDEX IF NOT EXISTS idx_songs_is_video ON songs (is_video)',
+      'CREATE INDEX IF NOT EXISTS idx_song_vibes_vibe_tag_id '
+          'ON song_vibes (vibe_tag_id)',
+      'CREATE INDEX IF NOT EXISTS idx_playlist_songs_song_id '
+          'ON playlist_songs (song_id)',
+      'CREATE INDEX IF NOT EXISTS idx_playlists_source_vibe_tag_id '
+          'ON playlists (source_vibe_tag_id)',
+      'CREATE INDEX IF NOT EXISTS idx_game_scores_high_score '
+          'ON game_scores (high_score DESC)',
+    ];
+    for (final statement in statements) {
+      await customStatement(statement);
+    }
+  }
 
   /// Clears rows left dangling by the years the foreign keys weren't being
   /// enforced. Turning the pragma on doesn't retroactively validate existing

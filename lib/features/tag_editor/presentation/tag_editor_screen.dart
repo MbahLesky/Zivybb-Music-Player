@@ -25,27 +25,53 @@ class _TagEditorScreenState extends ConsumerState<TagEditorScreen> {
     text: widget.song.artist,
   );
   late final _albumController = TextEditingController(text: widget.song.album);
+  late final _lyricsController = TextEditingController(
+    text: widget.song.lyrics ?? '',
+  );
   bool _saving = false;
+  String? _titleError;
 
   @override
   void dispose() {
     _titleController.dispose();
     _artistController.dispose();
     _albumController.dispose();
+    _lyricsController.dispose();
     super.dispose();
   }
 
   Future<void> _save() async {
-    setState(() => _saving = true);
-    await ref
-        .read(songRepositoryProvider)
-        .updateMetadata(
-          widget.song.id,
-          title: _titleController.text.trim(),
-          artist: _artistController.text.trim(),
-          album: _albumController.text.trim(),
-        );
-    if (mounted) Navigator.of(context).pop();
+    final title = _titleController.text.trim();
+    if (title.isEmpty) {
+      setState(() => _titleError = 'Title cannot be empty');
+      return;
+    }
+    setState(() {
+      _titleError = null;
+      _saving = true;
+    });
+    final rawLyrics = _lyricsController.text.trim();
+    try {
+      await ref
+          .read(songRepositoryProvider)
+          .updateMetadata(
+            widget.song.id,
+            title: title,
+            artist: _artistController.text.trim(),
+            album: _albumController.text.trim(),
+            lyrics: rawLyrics.isEmpty ? null : rawLyrics,
+            updateLyrics: true,
+          );
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Could not save tags: $e')));
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   @override
@@ -63,26 +89,40 @@ class _TagEditorScreenState extends ConsumerState<TagEditorScreen> {
           ),
         ],
       ),
-      body: Padding(
+      body: ListView(
         padding: const EdgeInsets.all(16),
-        child: Column(
-          children: [
-            TextField(
-              controller: _titleController,
-              decoration: const InputDecoration(labelText: 'Title'),
+        children: [
+          TextField(
+            controller: _titleController,
+            onChanged: (_) {
+              if (_titleError != null) setState(() => _titleError = null);
+            },
+            decoration: InputDecoration(
+              labelText: 'Title',
+              errorText: _titleError,
             ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _artistController,
-              decoration: const InputDecoration(labelText: 'Artist'),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _artistController,
+            decoration: const InputDecoration(labelText: 'Artist'),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _albumController,
+            decoration: const InputDecoration(labelText: 'Album'),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _lyricsController,
+            minLines: 4,
+            maxLines: 12,
+            decoration: const InputDecoration(
+              labelText: 'Lyrics (plain text or [mm:ss.xx] LRC)',
+              alignLabelWithHint: true,
             ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _albumController,
-              decoration: const InputDecoration(labelText: 'Album'),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

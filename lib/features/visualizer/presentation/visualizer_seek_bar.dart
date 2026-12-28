@@ -29,12 +29,17 @@ class VisualizerTrackSeekBar extends ConsumerStatefulWidget {
     required this.position,
     required this.duration,
     required this.onSeek,
+    this.onDragPositionChanged,
     this.height = 64,
   });
 
   final Duration position;
   final Duration duration;
   final ValueChanged<Duration> onSeek;
+
+  /// Optional live scrub preview callback so surrounding time labels update
+  /// while the finger drags (receives `null` when dragging ends or cancels).
+  final ValueChanged<Duration?>? onDragPositionChanged;
   final double height;
 
   @override
@@ -60,13 +65,26 @@ class _VisualizerTrackSeekBarState
       child: LayoutBuilder(
         builder: (context, constraints) {
           void scrubTo(double dx) {
+            if (constraints.maxWidth <= 0) return;
             final next = (dx / constraints.maxWidth).clamp(0.0, 1.0);
             setState(() => _dragFraction = next);
+            widget.onDragPositionChanged?.call(
+              Duration(
+                milliseconds: (widget.duration.inMilliseconds * next).round(),
+              ),
+            );
+          }
+
+          void cancel() {
+            if (_dragFraction == null) return;
+            setState(() => _dragFraction = null);
+            widget.onDragPositionChanged?.call(null);
           }
 
           void commit() {
             final at = _dragFraction;
             setState(() => _dragFraction = null);
+            widget.onDragPositionChanged?.call(null);
             if (at == null) return;
             widget.onSeek(
               Duration(
@@ -79,12 +97,13 @@ class _VisualizerTrackSeekBarState
             behavior: HitTestBehavior.opaque,
             onTapDown: (details) => scrubTo(details.localPosition.dx),
             onTapUp: (_) => commit(),
-            onTapCancel: () => setState(() => _dragFraction = null),
+            onTapCancel: cancel,
             onHorizontalDragStart: (details) =>
                 scrubTo(details.localPosition.dx),
             onHorizontalDragUpdate: (details) =>
                 scrubTo(details.localPosition.dx),
             onHorizontalDragEnd: (_) => commit(),
+            onHorizontalDragCancel: cancel,
             child: Stack(
               fit: StackFit.expand,
               children: [
@@ -173,9 +192,13 @@ class _VisualizerRingSeekBarState extends ConsumerState<VisualizerRingSeekBar> {
       height: size,
       child: GestureDetector(
         behavior: HitTestBehavior.deferToChild,
+        onTapDown: (details) => _scrub(details.localPosition, size),
+        onTapUp: (_) => _commit(),
+        onTapCancel: _cancel,
         onPanStart: (details) => _scrub(details.localPosition, size),
         onPanUpdate: (details) => _scrub(details.localPosition, size),
         onPanEnd: (_) => _commit(),
+        onPanCancel: _cancel,
         child: Stack(
           alignment: Alignment.center,
           children: [
@@ -216,6 +239,11 @@ class _VisualizerRingSeekBarState extends ConsumerState<VisualizerRingSeekBar> {
     final angle = math.atan2(vector.dy, vector.dx) + math.pi / 2;
     final normalised = (angle % (2 * math.pi)) / (2 * math.pi);
     setState(() => _dragFraction = normalised.clamp(0.0, 1.0));
+  }
+
+  void _cancel() {
+    if (_dragFraction == null) return;
+    setState(() => _dragFraction = null);
   }
 
   void _commit() {

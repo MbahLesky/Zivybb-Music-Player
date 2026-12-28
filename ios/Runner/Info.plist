@@ -28,6 +28,12 @@
 	<true/>
 	<key>NSAppleMusicUsageDescription</key>
 	<string>Zivybb needs access to your music library to scan and play your local songs.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Zivybb needs access to your photo library so you can choose custom playlist cover artwork.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zivybb/data/datasources/app_database.dart';
 import 'package:zivybb/data/models/song.dart';
+import 'package:zivybb/features/game/application/game_scoring.dart';
 import 'package:zivybb/features/game/application/tile_geometry.dart';
 import 'package:zivybb/features/game/presentation/rhythm_game_screen.dart';
 import 'package:zivybb/features/game/presentation/rhythm_tile_painter.dart';
@@ -175,6 +176,53 @@ void main() {
           _tile(lane: i % 4, hitMs: 100.0 * i, level: (i % 10) / 10),
       ];
       expect(() => paint(painterWith(tiles)), returnsNormally);
+    });
+
+    test('paints lane receptors and hit effects without throwing', () {
+      final painter = RhythmTilePainter(
+        tiles: [_tile(lane: 1, hitMs: 500)],
+        nowMs: () => 450,
+        laneCount: 4,
+        color: const Color(0xFF673AB7),
+        hitLineFraction: 0.82,
+        flashes: {1: 400},
+        hitEffects: [
+          const HitEffect(
+            lane: 1,
+            y: 400,
+            atMs: 420,
+            judgement: HitJudgement.perfect,
+          ),
+        ],
+      );
+      expect(() => paint(painter), returnsNormally);
+    });
+
+    test('identifies hold tiles with sustain >= 280ms', () {
+      final shortTile = _tile(sustain: const Duration(milliseconds: 200));
+      final holdTile = _tile(sustain: const Duration(milliseconds: 350));
+      expect(shortTile.isHoldTile, isFalse);
+      expect(holdTile.isHoldTile, isTrue);
+    });
+
+    test('paints active hold effects without throwing', () {
+      final painter = RhythmTilePainter(
+        tiles: [_tile(lane: 2, sustain: const Duration(milliseconds: 500))],
+        nowMs: () => 500,
+        laneCount: 4,
+        color: const Color(0xFF673AB7),
+        hitLineFraction: 0.82,
+        activeHolds: {
+          1: const ActiveHoldInfo(
+            tileId: 1,
+            lane: 2,
+            progress: 0.4,
+            tailY: 200,
+            headY: 500,
+          ),
+        },
+      );
+      expect(() => paint(painter), returnsNormally);
     });
   });
 
@@ -438,6 +486,136 @@ void main() {
       );
       await _teardown(tester);
     });
+
+    testWidgets(
+      'RhythmTilePainter reads live game clock so tiles descend across frames',
+      (tester) async {
+        // Regression test: RhythmTilePainter previously received `_clock.nowMs`
+        // by value at build time (`0.0`), while repaints were driven solely by
+        // `_repaint` without rebuilding `_TileField`, freezing all painted tiles
+        // at their t=0 coordinates.
+        final database = AppDatabase.connect(NativeDatabase.memory());
+        addTearDown(database.close);
+        final song = fakeSong();
+        await _seedSong(database, song);
+
+        await tester.pumpWidget(
+          wrap(database: database, playback: playingState(song), bands: null),
+        );
+        await tester.pump();
+
+        RhythmTilePainter? findPainter() {
+          for (final paint in tester.widgetList<CustomPaint>(
+            find.byType(CustomPaint),
+          )) {
+            final painter = paint.painter;
+            if (painter is RhythmTilePainter) return painter;
+          }
+          return null;
+        }
+
+        final initialPainter = findPainter();
+        expect(initialPainter, isNotNull);
+        final t0 = initialPainter!.nowMs();
+
+        await tester.pump(const Duration(milliseconds: 250));
+        final t1 = findPainter()!.nowMs();
+        await tester.pump(const Duration(milliseconds: 250));
+        final t2 = findPainter()!.nowMs();
+
+        expect(t1, greaterThan(t0));
+        expect(t2, greaterThan(t1));
+
+        await _teardown(tester);
+      },
+    );
+
+    testWidgets(
+      'places points in the transparent AppBar and controls below the board without seek bar',
+      (tester) async {
+        final database = AppDatabase.connect(NativeDatabase.memory());
+        addTearDown(database.close);
+        final song = fakeSong(title: 'Synthwave');
+
+        await tester.pumpWidget(
+          wrap(
+            database: database,
+            playback: playingState(song),
+            bands: List<double>.filled(32, 0.4),
+          ),
+        );
+        await tester.pump();
+
+        // Points and difficulty badge live inside the AppBar.
+        expect(
+          find.descendant(
+            of: find.byType(AppBar),
+            matching: find.textContaining('Score 0'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byType(AppBar),
+            matching: find.textContaining('Best 0'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byType(AppBar),
+            matching: find.text('Medium'),
+          ),
+          findsOneWidget,
+        );
+
+        // Seek bar (Slider) is removed from the game screen.
+        expect(find.byType(Slider), findsNothing);
+
+        // Bottom transport controls (skip_previous, play/pause, skip_next) are rendered below the board.
+        expect(find.byIcon(Icons.skip_previous), findsOneWidget);
+        expect(find.byIcon(Icons.pause_circle_filled), findsOneWidget);
+        expect(find.byIcon(Icons.skip_next), findsOneWidget);
+
+        final appBarBottom = tester.getBottomLeft(find.byType(AppBar)).dy;
+        final controlsTop = tester
+            .getTopLeft(find.byIcon(Icons.pause_circle_filled))
+            .dy;
+        expect(controlsTop, greaterThan(appBarBottom));
+
+        await _teardown(tester);
+      },
+    );
+
+    testWidgets(
+      'does not spawn premature tiles while the song is just starting',
+      (tester) async {
+        final database = AppDatabase.connect(NativeDatabase.memory());
+        addTearDown(database.close);
+        final song = fakeSong();
+        await _seedSong(database, song);
+
+        await tester.pumpWidget(
+          wrap(
+            database: database,
+            playback: playingState(song),
+            bands: List<double>.filled(32, 0.0),
+          ),
+        );
+
+        // Pump 800ms of silent intro while capture is attached.
+        for (var i = 0; i < 16; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          expect(
+            _boardTiles(tester),
+            isEmpty,
+            reason: 'no beat tiles should appear during a silent track intro',
+          );
+        }
+
+        await _teardown(tester);
+      },
+    );
   });
 
   group('the equalizer moved off the Now Playing app bar', () {

@@ -46,10 +46,15 @@ class _NowPlayingGestureAreaState extends ConsumerState<NowPlayingGestureArea> {
   /// reached. Null when no drag is in progress or volume isn't available.
   double? _dragStartVolume;
   double? _indicatorVolume;
+  double _accumulatedVerticalDelta = 0;
+  int _verticalDragGeneration = 0;
+  bool _volumeWriteInFlight = false;
+  double? _queuedVolumeTarget;
   Timer? _indicatorTimer;
 
   @override
   void dispose() {
+    _verticalDragGeneration++;
     _indicatorTimer?.cancel();
     super.dispose();
   }
@@ -61,9 +66,11 @@ class _NowPlayingGestureAreaState extends ConsumerState<NowPlayingGestureArea> {
       onHorizontalDragStart: (_) => _horizontalDrag = 0,
       onHorizontalDragUpdate: (details) => _horizontalDrag += details.delta.dx,
       onHorizontalDragEnd: _onHorizontalDragEnd,
+      onHorizontalDragCancel: () => _horizontalDrag = 0,
       onVerticalDragStart: _onVerticalDragStart,
       onVerticalDragUpdate: _onVerticalDragUpdate,
       onVerticalDragEnd: (_) => _scheduleIndicatorHide(),
+      onVerticalDragCancel: _scheduleIndicatorHide,
       child: Stack(
         alignment: Alignment.center,
         children: [
@@ -87,42 +94,83 @@ class _NowPlayingGestureAreaState extends ConsumerState<NowPlayingGestureArea> {
   }
 
   Future<void> _onVerticalDragStart(DragStartDetails details) async {
+    final generation = ++_verticalDragGeneration;
+    _accumulatedVerticalDelta = 0;
     final volume = await ref.read(systemVolumeServiceProvider).currentVolume();
-    if (!mounted || volume == null) return;
+    // Bail if the drag already ended/cancelled before the async query returned.
+    if (!mounted || generation != _verticalDragGeneration || volume == null) {
+      return;
+    }
     _indicatorTimer?.cancel();
     setState(() {
       _dragStartVolume = volume;
-      _indicatorVolume = volume;
+      _indicatorVolume =
+          (volume - _accumulatedVerticalDelta / _fullVolumeDragDistance).clamp(
+            0.0,
+            1.0,
+          );
     });
+    if (_accumulatedVerticalDelta != 0) {
+      _enqueueVolumeWrite(_indicatorVolume!, generation);
+    }
   }
 
-  Future<void> _onVerticalDragUpdate(DragUpdateDetails details) async {
+  void _onVerticalDragUpdate(DragUpdateDetails details) {
+    _accumulatedVerticalDelta += details.delta.dy;
     final start = _dragStartVolume;
     final shown = _indicatorVolume;
     if (start == null || shown == null) return;
 
     // Dragging up raises the volume, so the screen-down delta is inverted.
-    final target = (shown - details.delta.dy / _fullVolumeDragDistance).clamp(
-      0.0,
-      1.0,
-    );
+    final target = (start - _accumulatedVerticalDelta / _fullVolumeDragDistance)
+        .clamp(0.0, 1.0);
     // The system stores volume in whole steps; only talk to it when the
     // change is big enough to actually land on a different one, or a slow
     // drag floods the channel with no-ops.
     if ((target - shown).abs() < 0.01) return;
 
     setState(() => _indicatorVolume = target);
-    final applied = await ref
-        .read(systemVolumeServiceProvider)
-        .setVolume(target);
-    if (!mounted || applied == null) return;
-    // Follow where the volume actually landed, not where the finger asked
-    // for, so the indicator can't drift away from the real level.
-    setState(() => _indicatorVolume = applied);
+    _enqueueVolumeWrite(target, _verticalDragGeneration);
+  }
+
+  /// Coalesces overlapping `setVolume` channel calls so fast drags never race
+  /// out of order or snap the indicator backward.
+  void _enqueueVolumeWrite(double target, int generation) {
+    _queuedVolumeTarget = target;
+    if (_volumeWriteInFlight) return;
+    unawaited(_drainVolumeWrites(generation));
+  }
+
+  Future<void> _drainVolumeWrites(int generation) async {
+    _volumeWriteInFlight = true;
+    try {
+      while (_queuedVolumeTarget != null) {
+        final target = _queuedVolumeTarget!;
+        _queuedVolumeTarget = null;
+        final applied = await ref
+            .read(systemVolumeServiceProvider)
+            .setVolume(target);
+        if (!mounted ||
+            applied == null ||
+            generation != _verticalDragGeneration) {
+          continue;
+        }
+        // Only sync back to the quantized hardware step once no newer drag
+        // target is waiting to be sent.
+        if (_queuedVolumeTarget == null) {
+          setState(() => _indicatorVolume = applied);
+        }
+      }
+    } finally {
+      _volumeWriteInFlight = false;
+    }
   }
 
   void _scheduleIndicatorHide() {
+    _verticalDragGeneration++;
     _dragStartVolume = null;
+    _accumulatedVerticalDelta = 0;
+    _queuedVolumeTarget = null;
     _indicatorTimer?.cancel();
     _indicatorTimer = Timer(_indicatorLinger, () {
       if (mounted) setState(() => _indicatorVolume = null);

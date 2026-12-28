@@ -286,25 +286,77 @@ void main() {
       expect(await playlistSongIds('Road trip'), ['a']);
     });
 
-    test('keeps a vibe the user has since renamed', () async {
-      await seedLibraryState();
-      final entry = await backups.createBackup();
-      await vibes.renameVibeTag('chill', 'Mellow');
-      // Cleared so the restore has something to actually do — otherwise this
-      // would pass just as happily against a restore that did nothing.
-      await vibes.setSongVibes('a', const []);
+    test(
+      'restores backed-up vibe and folder properties while preserving newer ones',
+      () async {
+        await seedLibraryState();
+        final entry = await backups.createBackup();
 
-      await backups.restoreBackup(entry.id);
+        // Mutate existing backed-up vibe and folder.
+        await vibes.renameVibeTag('chill', 'Mellow');
+        await vibes.recolorVibeTag('chill', '#112233');
+        await vibes.renameVibeCategory('mood', 'Feelings');
+        await vibes.recolorVibeCategory('mood', '#332211');
+        await vibes.setSongVibes('a', const []);
 
-      expect(await vibes.allSongVibeIds(), {
-        'a': ['chill'],
-      });
-      expect(
-        (await vibes.allVibeTags()).single.label,
-        'Mellow',
-        reason: 'existing rows win, so a restore never undoes a later edit',
-      );
-    });
+        // Add a brand-new vibe and folder after the backup.
+        final newCategory = await vibes.createVibeCategory(
+          'Workout',
+          '#FF0000',
+        );
+        final newTag = await vibes.createVibeTag(
+          'Pump',
+          '#00FF00',
+          categoryId: newCategory.id,
+        );
+
+        await backups.restoreBackup(entry.id);
+
+        // Song vibe assignments from backup are restored.
+        expect(await vibes.allSongVibeIds(), {
+          'a': ['chill'],
+        });
+
+        // The backed-up vibe and category properties are restored to backup state.
+        final allTags = await vibes.allVibeTags();
+        final chillTag = allTags.firstWhere((t) => t.id == 'chill');
+        expect(chillTag.label, 'Chill');
+        expect(chillTag.colorHex, '#4FC3F7');
+        expect(chillTag.categoryId, 'mood');
+
+        final allCategories = await vibes.allVibeCategories();
+        final moodCategory = allCategories.firstWhere((c) => c.id == 'mood');
+        expect(moodCategory.name, 'Mood');
+        expect(moodCategory.colorHex, '#7E57C2');
+
+        // New vibe and folder added since the backup are preserved.
+        expect(allTags.any((t) => t.id == newTag.id), isTrue);
+        expect(allCategories.any((c) => c.id == newCategory.id), isTrue);
+      },
+    );
+
+    test(
+      're-links vibes to their folder when the folder was deleted',
+      () async {
+        await seedLibraryState();
+        final entry = await backups.createBackup();
+
+        // Deleting a folder unlinks vibes to categoryId: null.
+        await vibes.deleteVibeCategory('mood');
+        expect((await vibes.allVibeTags()).single.categoryId, isNull);
+
+        await backups.restoreBackup(entry.id);
+
+        final categories = await vibes.allVibeCategories();
+        expect(categories.map((c) => c.name), contains('Mood'));
+        expect(
+          (await vibes.allVibeTags())
+              .firstWhere((t) => t.id == 'chill')
+              .categoryId,
+          'mood',
+        );
+      },
+    );
 
     test('reads a version 1 backup, whose songs carry a single mood', () async {
       await insertSong('a');
@@ -328,6 +380,44 @@ void main() {
 
       expect(() => backups.restoreBackup(entry.id), throwsA(isA<StateError>()));
     });
+
+    test(
+      'updates existing manual playlists in place instead of duplicating them',
+      () async {
+        await seedLibraryState();
+        final entry = await backups.createBackup();
+
+        // Modify the existing playlist and create a new one after the backup.
+        final initialPlaylists = await playlists.allManualPlaylistsWithSongs();
+        final roadTrip = initialPlaylists.single.playlist;
+        await playlists.renamePlaylist(roadTrip.id, 'Edited Road Trip');
+        await playlists.addSong(roadTrip.id, 'b');
+
+        final newerPlaylist = await playlists.createPlaylist('Newer Mix');
+        await playlists.addSong(newerPlaylist.id, 'b');
+
+        // Restore the backup twice without wiping playlists in between.
+        await backups.restoreBackup(entry.id);
+        await backups.restoreBackup(entry.id);
+
+        final afterRestore = await playlists.allManualPlaylistsWithSongs();
+        final roadTripMatches = afterRestore
+            .where((p) => p.playlist.name == 'Road trip')
+            .toList();
+        expect(roadTripMatches.length, 1);
+        expect(roadTripMatches.single.playlist.id, roadTrip.id);
+        expect(
+          [for (final song in roadTripMatches.single.songs) song.id],
+          ['a', 'c'],
+        );
+
+        // Newer playlist created after the backup is preserved.
+        expect(
+          afterRestore.any((p) => p.playlist.id == newerPlaylist.id),
+          isTrue,
+        );
+      },
+    );
   });
 
   group('settings and the equalizer curve', () {
@@ -538,8 +628,51 @@ void main() {
     });
   });
 
+  group('restoreFromFile', () {
+    test(
+      'restores state from external file and records it in history',
+      () async {
+        await seedLibraryState();
+        final externalFile = File('${documents.path}/external_backup.json');
+        await externalFile.writeAsString(
+          jsonEncode({
+            'version': 5,
+            'settings': {'crossfadeDurationMs': 9000, 'crossfadeEnabled': true},
+            'songs': [
+              {'filePath': '/music/a.mp3', 'isLiked': true, 'vibeTagIds': []},
+            ],
+          }),
+        );
+
+        final entry = await backups.restoreFromFile(externalFile);
+
+        expect(
+          (await settings.currentSettings()).crossfadeDuration,
+          const Duration(seconds: 9),
+        );
+        final all = await songs.allSongs();
+        expect(all.firstWhere((s) => s.id == 'a').isLiked, isTrue);
+        expect(entry.filePath, isNotEmpty);
+        expect(File(entry.filePath).existsSync(), isTrue);
+
+        final recorded = await backups.watchBackups().first;
+        expect(recorded.any((b) => b.id == entry.id), isTrue);
+      },
+    );
+
+    test('throws FormatException when file is invalid JSON', () async {
+      final invalidFile = File('${documents.path}/corrupt.json');
+      await invalidFile.writeAsString('not a json string');
+
+      expect(
+        () => backups.restoreFromFile(invalidFile),
+        throwsA(isA<FormatException>()),
+      );
+    });
+  });
+
   group('restoring over what is already there', () {
-    test('tops up an existing playlist instead of adding a second', () async {
+    test('puts an existing playlist back instead of adding a second', () async {
       await seedLibraryState();
       final entry = await backups.createBackup();
       final before = await playlists.allManualPlaylistsWithSongs();
@@ -550,7 +683,7 @@ void main() {
       await backups.restoreBackup(entry.id);
 
       expect(await playlists.allManualPlaylistsWithSongs(), hasLength(1));
-      expect(await playlistSongIds('Road trip'), ['a', 'b', 'c']);
+      expect(await playlistSongIds('Road trip'), ['a', 'c']);
     });
 
     test('keeps two playlists that share a name apart', () async {
@@ -592,34 +725,27 @@ void main() {
     });
   });
 
-  group('importBackup', () {
-    test('restores an exported file on a fresh install', () async {
+  group('restoring a file on a fresh install', () {
+    test('brings everything back', () async {
       await seedLibraryState();
       final exported = await backups.createBackup();
-      final contents = await File(exported.filePath).readAsString();
+      final external = await File(
+        exported.filePath,
+      ).copy('${documents.path}/exported.json');
       await wipeUserState();
       await backups.deleteBackup(exported.id);
 
-      final imported = await backups.importBackup(contents);
-      await backups.restoreBackup(imported.id);
+      await backups.restoreFromFile(external);
 
-      expect(imported.createdAt, exported.createdAt);
       expect(await playlistSongIds('Road trip'), ['a', 'c']);
     });
 
-    test('does not overwrite the backup it was exported from', () async {
-      final original = await backups.createBackup();
-      final imported = await backups.importBackup(
-        await File(original.filePath).readAsString(),
-      );
-      await backups.deleteBackup(imported.id);
-      expect(File(original.filePath).existsSync(), isTrue);
-    });
-
-    test('refuses a file that is not a backup', () async {
-      for (final contents in ['not json', '[]', '{"version": 1}', '{}']) {
+    test('refuses JSON that is not a backup', () async {
+      final file = File('${documents.path}/other.json');
+      for (final contents in ['[]', '{"version": 1}', '{}']) {
+        await file.writeAsString(contents);
         await expectLater(
-          backups.importBackup(contents),
+          backups.restoreFromFile(file),
           throwsFormatException,
           reason: contents,
         );

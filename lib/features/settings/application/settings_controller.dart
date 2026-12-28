@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -25,7 +28,14 @@ final themeModeProvider = Provider.autoDispose<ThemeMode>((ref) {
     return override == ThemeOverride.dark ? ThemeMode.dark : ThemeMode.light;
   }
   if (!settings.adaptiveDarkModeEnabled) return ThemeMode.system;
-  return adaptiveThemeModeFor(DateTime.now());
+
+  final now = DateTime.now();
+  // Schedule an automatic re-evaluation at the next 6:00 AM / 7:00 PM boundary
+  // so long-running sessions transition between light and dark automatically.
+  final delay = durationUntilNextAdaptiveThemeBoundary(now);
+  final timer = Timer(delay, () => ref.invalidateSelf());
+  ref.onDispose(timer.cancel);
+  return adaptiveThemeModeFor(now);
 });
 
 /// The app's color-scheme seed, derived from the user's theme color choice.
@@ -35,9 +45,14 @@ final themeSeedColorProvider = Provider.autoDispose<Color>((ref) {
   return colorFromHex(settings.themeSeedColorHex);
 });
 
-final appThemeStyleProvider = StateProvider<AppThemeStyle>(
-  (ref) => AppThemeStyle.aurora,
-);
+final appThemeStyleProvider = Provider.autoDispose<AppThemeStyle>((ref) {
+  final settings =
+      ref.watch(settingsStreamProvider).value ?? const AppSettings();
+  for (final style in AppThemeStyle.values) {
+    if (style.name == settings.themeStyleName) return style;
+  }
+  return AppThemeStyle.aurora;
+});
 
 /// The wave visualizer's color, derived from the user's choice.
 final visualizerColorProvider = Provider.autoDispose<Color>((ref) {
@@ -72,6 +87,21 @@ final visualizerPlacementProvider = Provider.autoDispose<VisualizerPlacement>((
   final settings =
       ref.watch(settingsStreamProvider).value ?? const AppSettings();
   return settings.visualizerPlacement;
+});
+
+/// Active Rhythm Mode difficulty. Not auto-disposing because the game board
+/// reads and listens to it across frames.
+final rhythmDifficultyProvider = Provider<RhythmDifficulty>((ref) {
+  final settings =
+      ref.watch(settingsStreamProvider).value ?? const AppSettings();
+  return settings.rhythmDifficulty;
+});
+
+/// Whether Rhythm Mode's board takes the whole screen.
+final rhythmFullScreenProvider = Provider<bool>((ref) {
+  final settings =
+      ref.watch(settingsStreamProvider).value ?? const AppSettings();
+  return settings.rhythmFullScreen;
 });
 
 /// Applies settings changes made from the Settings screen.
@@ -115,8 +145,10 @@ class SettingsController extends Notifier<AsyncValue<void>> {
   }
 
   Future<void> setAppThemeStyle(AppThemeStyle style) async {
-    ref.read(appThemeStyleProvider.notifier).state = style;
-    state = const AsyncValue.data(null);
+    state = const AsyncValue.loading();
+    state = await AsyncValue.guard(
+      () => ref.read(settingsRepositoryProvider).setThemeStyleName(style.name),
+    );
   }
 
   Future<void> setCrossfadeEnabled(bool enabled) async {
@@ -183,8 +215,16 @@ class SettingsController extends Notifier<AsyncValue<void>> {
   /// can't take effect; the caller can tell from the returned value.
   Future<bool> setRealVisualizerEnabled(bool enabled) async {
     if (enabled) {
-      final status = await Permission.microphone.request();
-      if (!status.isGranted) {
+      try {
+        final status = await Permission.microphone.request();
+        if (!status.isGranted) {
+          state = const AsyncValue.data(null);
+          return false;
+        }
+      } on MissingPluginException {
+        state = const AsyncValue.data(null);
+        return false;
+      } on PlatformException {
         state = const AsyncValue.data(null);
         return false;
       }
@@ -248,6 +288,21 @@ class SettingsController extends Notifier<AsyncValue<void>> {
     state = const AsyncValue.loading();
     state = await AsyncValue.guard(
       () => ref.read(settingsRepositoryProvider).setLibrarySourceFilter(filter),
+    );
+  }
+
+  Future<void> setRhythmDifficulty(RhythmDifficulty difficulty) async {
+    state = const AsyncValue.loading();
+    state = await AsyncValue.guard(
+      () =>
+          ref.read(settingsRepositoryProvider).setRhythmDifficulty(difficulty),
+    );
+  }
+
+  Future<void> setRhythmFullScreen(bool enabled) async {
+    state = const AsyncValue.loading();
+    state = await AsyncValue.guard(
+      () => ref.read(settingsRepositoryProvider).setRhythmFullScreen(enabled),
     );
   }
 }

@@ -213,6 +213,64 @@ void main() {
         expect(event.strength, inInclusiveRange(0.0, 1.0));
       }
     });
+
+    test(
+      'faint intro noise below minimumEnergy produces no premature onsets',
+      () {
+        // Simulates minor FFT floor flicker during a silent track intro.
+        final frames = [
+          for (var i = 0; i < 40; i++)
+            _bands(level: 0.01, lane: i % 4, laneLevel: i.isEven ? 0.08 : 0.02),
+        ];
+        expect(_run(BeatDetector(), frames), isEmpty);
+      },
+    );
+
+    test(
+      'low-energy beats produce fewer and shorter tiles than loud beats',
+      () {
+        List<BeatEvent> runWithLevel(double peakLevel, {int pulseFrames = 2}) {
+          final quiet = _bands(level: 0.02);
+          final frames = <List<double>>[
+            ...List.generate(16, (_) => quiet),
+            for (var pulse = 0; pulse < 10; pulse++) ...[
+              for (var i = 0; i < pulseFrames; i++)
+                _bands(level: 0.02, lane: 0, laneLevel: peakLevel),
+              ...List.generate(4, (_) => quiet), // 200ms gap between pulses
+            ],
+            ...List.generate(12, (_) => quiet),
+          ];
+          return _run(BeatDetector(), frames);
+        }
+
+        final softEvents = runWithLevel(0.20);
+        final loudEvents = runWithLevel(0.92);
+
+        expect(softEvents, isNotEmpty);
+        expect(softEvents.length, lessThan(loudEvents.length));
+        expect(softEvents.first.sustain, lessThan(loudEvents.first.sustain));
+
+        // Very short beats all get the minimum height, so compare longer ones.
+        final softHeld = runWithLevel(0.20, pulseFrames: 4);
+        final loudHeld = runWithLevel(0.92, pulseFrames: 4);
+        expect(
+          TileGeometry.lengthPx(
+            sustain: softHeld.first.sustain,
+            travelMs: 1300,
+            hitLineY: 600,
+            level: softHeld.first.level,
+          ),
+          lessThan(
+            TileGeometry.lengthPx(
+              sustain: loudHeld.first.sustain,
+              travelMs: 1300,
+              hitLineY: 600,
+              level: loudHeld.first.level,
+            ),
+          ),
+        );
+      },
+    );
   });
 
   group('BeatDetectorConfig.from', () {
@@ -246,6 +304,35 @@ void main() {
         expect(config.laneCount, 4);
       }
     });
+
+    test('RhythmDifficulty scales refractory, threshold, and travel speed', () {
+      const tuning = VisualizerTuning();
+      final easy = BeatDetectorConfig.from(
+        tuning,
+        difficulty: RhythmDifficulty.easy,
+      );
+      final medium = BeatDetectorConfig.from(
+        tuning,
+        difficulty: RhythmDifficulty.medium,
+      );
+      final hard = BeatDetectorConfig.from(
+        tuning,
+        difficulty: RhythmDifficulty.hard,
+      );
+
+      expect(easy.laneRefractory, greaterThan(medium.laneRefractory));
+      expect(medium.laneRefractory, greaterThan(hard.laneRefractory));
+      expect(easy.minimumEnergy, greaterThan(medium.minimumEnergy));
+      expect(medium.minimumEnergy, greaterThan(hard.minimumEnergy));
+      expect(
+        RhythmDifficulty.easy.travelDuration,
+        greaterThan(RhythmDifficulty.medium.travelDuration),
+      );
+      expect(
+        RhythmDifficulty.medium.travelDuration,
+        greaterThan(RhythmDifficulty.hard.travelDuration),
+      );
+    });
   });
 
   group('SimulatedBeatSource', () {
@@ -256,6 +343,50 @@ void main() {
           .toList();
 
       expect(lanesFor(42), lanesFor(42));
+    });
+
+    test('suppresses beats during the initial introSilence window', () {
+      final source = SimulatedBeatSource(seed: 42);
+      final introEvents = source.eventsBetween(
+        Duration.zero,
+        source.introSilence,
+      );
+      expect(introEvents, isEmpty);
+    });
+
+    test('difficulty and trackEnergy control beat density and sustain', () {
+      final easyEvents = SimulatedBeatSource(
+        seed: 7,
+        difficulty: RhythmDifficulty.easy,
+      ).eventsBetween(Duration.zero, const Duration(seconds: 20));
+      final hardEvents = SimulatedBeatSource(
+        seed: 7,
+        difficulty: RhythmDifficulty.hard,
+      ).eventsBetween(Duration.zero, const Duration(seconds: 20));
+
+      expect(easyEvents.length, lessThan(hardEvents.length));
+
+      final lowEnergy = SimulatedBeatSource(
+        seed: 7,
+        trackEnergy: 0.15,
+      ).eventsBetween(Duration.zero, const Duration(seconds: 20));
+      final highEnergy = SimulatedBeatSource(
+        seed: 7,
+        trackEnergy: 0.90,
+      ).eventsBetween(Duration.zero, const Duration(seconds: 20));
+
+      expect(lowEnergy.length, lessThan(highEnergy.length));
+      final avgLowSustain =
+          lowEnergy
+              .map((e) => e.sustain.inMilliseconds)
+              .reduce((a, b) => a + b) /
+          lowEnergy.length;
+      final avgHighSustain =
+          highEnergy
+              .map((e) => e.sustain.inMilliseconds)
+              .reduce((a, b) => a + b) /
+          highEnergy.length;
+      expect(avgLowSustain, lessThan(avgHighSustain));
     });
 
     test('different tracks get different patterns', () {
@@ -382,6 +513,7 @@ void main() {
       );
       expect(long, greaterThan(stab));
       expect(stab, TileGeometry.minimumLengthPx);
+      expect(stab, 48);
     });
 
     test('expiry flips just after the good window closes', () {

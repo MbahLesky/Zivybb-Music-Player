@@ -1,10 +1,11 @@
-package com.lespa.zivybb.zivybb
+package com.iamlespa.zivybb
 
 import android.media.audiofx.Visualizer
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.max
@@ -41,6 +42,12 @@ class AudioVisualizerBridge(messenger: BinaryMessenger) :
          * rumble and encoder noise that would otherwise peg the first bar.
          */
         private const val FIRST_BIN = 2
+
+        /**
+         * Extra gain applied to the highest band relative to the lowest, to
+         * offset music's natural bass-heavy spectral tilt.
+         */
+        private const val TREBLE_TILT = 2.5
     }
 
     private val methodChannel = MethodChannel(messenger, METHOD_CHANNEL)
@@ -157,41 +164,62 @@ class AudioVisualizerBridge(messenger: BinaryMessenger) :
         if (binCount <= FIRST_BIN) return
 
         val bands = DoubleArray(BAND_COUNT)
-        val usableBins = binCount - FIRST_BIN
+        val ratio = binCount.toDouble() / FIRST_BIN
+
+        fun binMagnitude(bin: Int): Double {
+            val safeBin = bin.coerceIn(FIRST_BIN, binCount - 1)
+            val real = fft[safeBin * 2].toInt()
+            val imaginary = fft[safeBin * 2 + 1].toInt()
+            return hypot(real.toDouble(), imaginary.toDouble())
+        }
 
         for (band in 0 until BAND_COUNT) {
-            // Log-spaced edges so bass occupies as many bands as treble.
-            val start = logBin(band, usableBins) + FIRST_BIN
-            val end = logBin(band + 1, usableBins) + FIRST_BIN
-            val last = max(start + 1, min(end, binCount))
+            // True geometric frequency edges from FIRST_BIN up to Nyquist so
+            // every octave spans the same number of bands (~4 bands/octave at
+            // 1024-sample FFT). Narrow low-end bands (< 1 bin wide) interpolate
+            // smoothly between adjacent bins instead of duplicating bin 2.
+            val startPos = FIRST_BIN * ratio.pow(band.toDouble() / BAND_COUNT)
+            val endPos = FIRST_BIN * ratio.pow((band + 1).toDouble() / BAND_COUNT)
 
             var peak = 0.0
-            for (bin in start until last) {
-                val real = fft[bin * 2].toInt()
-                val imaginary = fft[bin * 2 + 1].toInt()
-                peak = max(peak, hypot(real.toDouble(), imaginary.toDouble()))
+            if (endPos - startPos < 1.0) {
+                val center = (startPos + endPos) * 0.5
+                val lo = floor(center).toInt().coerceIn(FIRST_BIN, binCount - 1)
+                val hi = min(lo + 1, binCount - 1)
+                val frac = (center - lo).coerceIn(0.0, 1.0)
+                peak = binMagnitude(lo) * (1.0 - frac) + binMagnitude(hi) * frac
+            } else {
+                val start = floor(startPos).toInt().coerceIn(FIRST_BIN, binCount - 1)
+                val last = max(start + 1, min(floor(endPos).toInt(), binCount))
+                for (bin in start until last) {
+                    peak = max(peak, binMagnitude(bin))
+                }
             }
 
-            // Magnitudes are roughly 0..128 per component but heavily
-            // bottom-weighted, so a decibel-ish curve is what makes the
-            // result look like the music instead of a flat line with spikes.
-            val normalized = if (peak <= 0.0) {
+            // Magnitudes are roughly 0..128 per component. Gate out the 1-2 LSB
+            // quantization noise floor (peak <= 3.0) so silent intros and pauses
+            // stay at 0.0 instead of flickering up to ~20%, and apply a gentle
+            // power curve so quiet songs stay low while loud beats reach 1.0.
+            //
+            // Music carries far more energy in the bass than the treble (roughly
+            // -3 dB per octave), so without compensation the left-hand bars sit
+            // tall and the right-hand ones barely move. The tilt below lifts the
+            // upper bands back up (1x at the bass, ~3.5x at the top) so the
+            // spectrum reads balanced. Applied after the gate so it never
+            // amplifies noise into a signal.
+            val noiseFloor = 3.0
+            val normalized = if (peak <= noiseFloor) {
                 0.0
             } else {
-                (ln(peak) / ln(128.0)).coerceIn(0.0, 1.0)
+                val position = band.toDouble() / (BAND_COUNT - 1)
+                val tilt = 1.0 + TREBLE_TILT * position.pow(1.2)
+                (ln(peak * tilt / noiseFloor) / ln(128.0 / noiseFloor))
+                    .coerceIn(0.0, 1.0)
+                    .pow(1.25)
             }
             bands[band] = normalized
         }
 
         sink.success(bands.toList())
-    }
-
-    /** Bin index for the [band]th log-spaced edge across [usableBins]. */
-    private fun logBin(band: Int, usableBins: Int): Int {
-        val fraction = band.toDouble() / BAND_COUNT
-        // usableBins^fraction spreads edges geometrically from 1 to usableBins.
-        return (usableBins.toDouble().pow(fraction) - 1.0)
-            .coerceIn(0.0, (usableBins - 1).toDouble())
-            .toInt()
     }
 }

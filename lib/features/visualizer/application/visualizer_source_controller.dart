@@ -16,6 +16,7 @@ import '../../settings/application/settings_controller.dart';
 class VisualizerSourceController extends Notifier<List<double>?> {
   StreamSubscription<List<double>>? _bands;
   int? _attachedSession;
+  bool _disposed = false;
 
   /// Serializes attach/detach so two rapid changes (say, the crossfade
   /// engine swapping sessions just as playback pauses) can't interleave and
@@ -24,6 +25,7 @@ class VisualizerSourceController extends Notifier<List<double>?> {
 
   @override
   List<double>? build() {
+    _disposed = false;
     final service = ref.read(audioVisualizerServiceProvider);
 
     // Both inputs matter: the opt-in plus whether anything is playing, and
@@ -41,18 +43,43 @@ class VisualizerSourceController extends Notifier<List<double>?> {
     );
 
     ref.onDispose(() {
+      _disposed = true;
       _bands?.cancel();
-      service.stop();
+      _bands = null;
+      _attachedSession = null;
+      unawaited(service.stop());
     });
 
     return null;
   }
 
+  /// Forces a clean detach and re-attach on the next sync (e.g. if the native
+  /// stream ended after an Activity recreation or transient audio-focus drop).
+  void _handleStreamClosed(
+    AudioVisualizerService service, {
+    required bool retry,
+  }) {
+    if (_disposed) return;
+    _work = _work
+        .then((_) async {
+          if (_disposed) return;
+          await _detach(service);
+          if (_disposed || !retry) return;
+          // Brief delay avoids spinning if the audio session is tearing down.
+          await Future<void>.delayed(const Duration(milliseconds: 250));
+          if (_disposed) return;
+          await _sync(service);
+        })
+        .catchError((Object _) {});
+  }
+
   void _requestSync(AudioVisualizerService service) {
+    if (_disposed) return;
     _work = _work.then((_) => _sync(service)).catchError((Object _) {});
   }
 
   Future<void> _sync(AudioVisualizerService service) async {
+    if (_disposed) return;
     final wanted = ref.read(_captureRequestedProvider);
     final sessionId = ref.read(_androidAudioSessionIdProvider).value;
 
@@ -63,16 +90,26 @@ class VisualizerSourceController extends Notifier<List<double>?> {
     if (sessionId == _attachedSession) return;
 
     await _detach(service);
-    if (!await service.start(sessionId)) return;
+    if (_disposed) return;
+
+    final started = await service.start(sessionId);
+    if (_disposed) {
+      if (started) await service.stop();
+      return;
+    }
+    if (!started) return;
 
     _attachedSession = sessionId;
     _bands = service.bandStream.listen(
-      (bands) => state = bands,
+      (bands) {
+        if (!_disposed) state = bands;
+      },
       // A capture that dies mid-track — session torn down, or the
       // permission revoked from system Settings while running — drops back
-      // to the simulation instead of freezing on its last frame.
-      onError: (Object _) => _requestSync(service),
-      onDone: () => _requestSync(service),
+      // to the simulation instead of freezing on its last frame, and attempts
+      // a single clean re-attach on non-error stream closure.
+      onError: (Object _) => _handleStreamClosed(service, retry: false),
+      onDone: () => _handleStreamClosed(service, retry: true),
       cancelOnError: true,
     );
   }
@@ -81,7 +118,7 @@ class VisualizerSourceController extends Notifier<List<double>?> {
     await _bands?.cancel();
     _bands = null;
     _attachedSession = null;
-    state = null;
+    if (!_disposed) state = null;
     await service.stop();
   }
 }
@@ -98,7 +135,7 @@ final _captureRequestedProvider = Provider<bool>((ref) {
   final settings =
       ref.watch(settingsStreamProvider).value ?? const AppSettings();
   if (!settings.realVisualizerEnabled) return false;
-  return ref.watch(playbackControllerProvider).isPlaying;
+  return ref.watch(playbackControllerProvider.select((s) => s.isPlaying));
 });
 
 final _androidAudioSessionIdProvider = StreamProvider<int?>((ref) {

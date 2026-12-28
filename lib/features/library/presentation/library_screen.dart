@@ -18,12 +18,15 @@ import '../../discovery/presentation/song_discovery_screen.dart';
 import '../../playback/application/playback_controller.dart';
 import '../../playlists/application/vibe_playlist_generator.dart';
 import '../../playlists/presentation/playlist_list_screen.dart';
+import '../../playlists/presentation/save_to_playlist_sheet.dart';
 import '../../settings/presentation/settings_screen.dart';
-import '../../vibe_tagging/application/vibe_tagging_controller.dart';
+import '../../vibe_tagging/presentation/vibe_tagging_screen.dart';
 import '../application/library_controller.dart';
+import '../application/library_selection_controller.dart';
 import '../application/library_view_controller.dart';
 import 'folder_browser_tab.dart';
 import 'library_view_sheet.dart';
+import 'listening_stats_screen.dart';
 import 'missing_files_screen.dart';
 
 /// Primary landing screen: entry point to the user's local music
@@ -39,23 +42,43 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      // Restored first, and from the cached library rather than a fresh
-      // device scan, so the mini player is back within a frame or two
-      // instead of after a full rescan.
-      await ref.read(playbackControllerProvider.notifier).restoreSession();
-      await ref.read(libraryControllerProvider.notifier).refresh();
-      // Strictly after the library scan's own permission prompt, and never
-      // from main(): permission_handler rejects a request made while another
-      // is still in flight, so firing this at startup raced the media prompt
-      // and was the request that tended to lose — leaving Android 13+ with no
-      // permission to post the playback notification and no second ask.
-      await _requestNotificationPermission();
-      await ref.read(songRepositoryProvider).detectMissingFiles();
-      await ref.read(vibeTagRepositoryProvider).ensureSeeded();
-      await ref.read(equalizerPresetRepositoryProvider).ensureSeeded();
-      await ref.read(vibePlaylistGeneratorProvider).regenerateAll();
-    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _runStartupTasks());
+  }
+
+  Future<void> _runStartupTasks() async {
+    Future<void> runSafe(Future<void> Function() step) async {
+      if (!mounted) return;
+      try {
+        await step();
+      } catch (e, st) {
+        debugPrint('Startup task failed: $e\n$st');
+      }
+    }
+
+    // Seed built-in vibes and EQ presets early (fast local DB checks) so
+    // sheets opened before the media scan completes are never empty.
+    await runSafe(() => ref.read(vibeTagRepositoryProvider).ensureSeeded());
+    await runSafe(
+      () => ref.read(equalizerPresetRepositoryProvider).ensureSeeded(),
+    );
+
+    // Restored before the device scan so the mini player is back within a
+    // frame or two instead of after a full rescan.
+    await runSafe(
+      () => ref.read(playbackControllerProvider.notifier).restoreSession(),
+    );
+    await runSafe(() => ref.read(libraryControllerProvider.notifier).refresh());
+
+    // Strictly after the library scan's own permission prompt, and never
+    // from main(): permission_handler rejects a request made while another
+    // is still in flight, so firing this at startup raced the media prompt
+    // and was the request that tended to lose — leaving Android 13+ with no
+    // permission to post the playback notification and no second ask.
+    await runSafe(_requestNotificationPermission);
+    await runSafe(() => ref.read(songRepositoryProvider).detectMissingFiles());
+    await runSafe(
+      () => ref.read(vibePlaylistGeneratorProvider).regenerateAll(),
+    );
   }
 
   /// Asks for POST_NOTIFICATIONS (Android 13+), which the playback
@@ -80,17 +103,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final missingCount =
-        ref.watch(missingSongsStreamProvider).value?.length ?? 0;
-    final library = ref.watch(libraryStreamProvider).value ?? const [];
+    final missingCount = ref.watch(
+      missingSongsStreamProvider.select((v) => v.value?.length ?? 0),
+    );
     // The shuffle button honours whatever the user has filtered down to, so
     // "shuffle all" never silently reaches past a search they can see.
-    final shuffleable = applyLibraryView(
-      library,
-      query: ref.watch(librarySearchQueryProvider),
-      view: ref.watch(libraryViewProvider),
-      vibeTaggedSongIds: ref.watch(vibeTaggedSongIdsProvider),
-      restrictToSongIds: ref.watch(libraryVibeCategoryRestrictionProvider),
+    final hasShuffleable = ref.watch(
+      filteredLibraryProvider.select((songs) => songs.isNotEmpty),
     );
 
     return DefaultTabController(
@@ -107,10 +126,23 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           ),
           actions: [
             AppBarIconAction(
+              icon: const Icon(Icons.insights_outlined),
+              tooltip: 'Listening insights',
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  settings: const RouteSettings(name: AppRoutes.listeningStats),
+                  builder: (_) => const ListeningStatsScreen(),
+                ),
+              ),
+            ),
+            AppBarIconAction(
               icon: const Icon(Icons.auto_awesome),
               tooltip: 'Discover',
               onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const SongDiscoveryScreen()),
+                MaterialPageRoute(
+                  settings: const RouteSettings(name: AppRoutes.discovery),
+                  builder: (_) => const SongDiscoveryScreen(),
+                ),
               ),
             ),
             AppBarIconAction(
@@ -205,14 +237,14 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             );
           },
         ),
-        floatingActionButton: shuffleable.isEmpty
+        floatingActionButton: !hasShuffleable
             ? null
             : GradientFab(
                 icon: Icons.shuffle,
                 tooltip: 'Shuffle play all',
                 onPressed: () => ref
                     .read(playbackControllerProvider.notifier)
-                    .shuffleAndPlay(shuffleable),
+                    .shuffleAndPlay(ref.read(filteredLibraryProvider)),
               ),
         bottomNavigationBar: const MiniPlayer(),
       ),
@@ -225,24 +257,33 @@ class _AllSongsTab extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final library = ref.watch(libraryStreamProvider);
+    final status = ref.watch(
+      libraryStreamProvider.select(
+        (v) => (
+          isLoading: v.isLoading && !v.hasValue,
+          error: v.hasValue ? null : v.error,
+          hasAnySongs: v.value?.isNotEmpty ?? false,
+        ),
+      ),
+    );
+    final visible = ref.watch(filteredLibraryProvider);
     final scanStatus = ref.watch(libraryControllerProvider);
 
     return RefreshIndicator(
       onRefresh: () => ref.read(libraryControllerProvider.notifier).refresh(),
-      child: library.when(
-        data: (songs) => _SongList(
-          songs: songs,
-          emptyMessage: scanStatus.isLoading
-              ? 'Scanning your device for music…'
-              : scanStatus.hasError
-              ? 'Could not scan your music library. Pull down to try again.'
-              : 'No songs found yet. Pull down to scan.',
-        ),
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) =>
-            Center(child: Text('Failed to load library: $error')),
-      ),
+      child: status.isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : status.error != null
+          ? Center(child: Text('Failed to load library: ${status.error}'))
+          : _SongList(
+              visible: visible,
+              hasAnySongs: status.hasAnySongs,
+              emptyMessage: scanStatus.isLoading
+                  ? 'Scanning your device for music…'
+                  : scanStatus.hasError
+                  ? 'Could not scan your music library. Pull down to try again.'
+                  : 'No songs found yet. Pull down to scan.',
+            ),
     );
   }
 }
@@ -252,14 +293,27 @@ class _LikedSongsTab extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final liked = ref.watch(likedSongsStreamProvider);
+    final status = ref.watch(
+      likedSongsStreamProvider.select(
+        (v) => (
+          isLoading: v.isLoading && !v.hasValue,
+          error: v.hasValue ? null : v.error,
+          hasAnySongs: v.value?.isNotEmpty ?? false,
+        ),
+      ),
+    );
+    final visible = ref.watch(filteredLikedSongsProvider);
 
-    return liked.when(
-      data: (songs) =>
-          _SongList(songs: songs, emptyMessage: 'No liked songs yet.'),
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (error, _) =>
-          Center(child: Text('Failed to load liked songs: $error')),
+    if (status.isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (status.error != null) {
+      return Center(child: Text('Failed to load liked songs: ${status.error}'));
+    }
+    return _SongList(
+      visible: visible,
+      hasAnySongs: status.hasAnySongs,
+      emptyMessage: 'No liked songs yet.',
     );
   }
 }
@@ -268,31 +322,42 @@ class _LikedSongsTab extends ConsumerWidget {
 /// tabs. Both share one search query and sort order, so switching tabs keeps
 /// whatever view the user set up.
 class _SongList extends ConsumerWidget {
-  const _SongList({required this.songs, required this.emptyMessage});
+  const _SongList({
+    required this.visible,
+    required this.hasAnySongs,
+    required this.emptyMessage,
+  });
 
-  /// The unfiltered list; search and sort are applied here.
-  final List<Song> songs;
+  /// The already-filtered and sorted list from the memoized provider.
+  final List<Song> visible;
 
-  /// Shown when [songs] itself is empty (as opposed to being filtered empty,
+  /// Whether the underlying unfiltered source has any songs at all.
+  final bool hasAnySongs;
+
+  /// Shown when [hasAnySongs] is false (as opposed to being filtered empty,
   /// which gets a "no matches" message instead).
   final String emptyMessage;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final query = ref.watch(librarySearchQueryProvider);
-    final view = ref.watch(libraryViewProvider);
-    final visible = applyLibraryView(
-      songs,
-      query: query,
-      view: view,
-      vibeTaggedSongIds: ref.watch(vibeTaggedSongIdsProvider),
-      restrictToSongIds: ref.watch(libraryVibeCategoryRestrictionProvider),
-    );
-    final folderName = ref.watch(libraryVibeCategoryNameProvider);
+    final selection = ref.watch(librarySelectionProvider);
+    final selectionController = ref.read(librarySelectionProvider.notifier);
+    final selectedSongs = [
+      for (final song in visible)
+        if (selection.selectedSongIds.contains(song.id)) song,
+    ];
 
     return Column(
       children: [
         const LibraryViewControls(),
+        if (selection.isSelectionMode)
+          _BatchSelectionBar(
+            selectedSongs: selectedSongs,
+            totalVisibleCount: visible.length,
+            onSelectAll: () =>
+                selectionController.selectAll(visible.map((song) => song.id)),
+            onClear: selectionController.clear,
+          ),
         Expanded(
           child: visible.isEmpty
               ? ListView(
@@ -301,12 +366,14 @@ class _SongList extends ConsumerWidget {
                       padding: const EdgeInsets.all(32),
                       child: Center(
                         child: Text(
-                          songs.isEmpty
+                          !hasAnySongs
                               ? emptyMessage
                               : noMatchMessage(
-                                  query: query,
-                                  view: view,
-                                  vibeFolderName: folderName,
+                                  query: ref.watch(librarySearchQueryProvider),
+                                  view: ref.watch(libraryViewProvider),
+                                  vibeFolderName: ref.watch(
+                                    libraryVibeCategoryNameProvider,
+                                  ),
                                 ),
                           textAlign: TextAlign.center,
                         ),
@@ -320,6 +387,12 @@ class _SongList extends ConsumerWidget {
                     final song = visible[index];
                     return SongListTile(
                       song: song,
+                      selectionMode: selection.isSelectionMode,
+                      selected: selection.selectedSongIds.contains(song.id),
+                      onSelectToggle: () =>
+                          selectionController.toggleSong(song.id),
+                      onEnterSelectionMode: () => selectionController
+                          .enterSelectionMode(initialSongId: song.id),
                       onTap: () => ref
                           .read(playbackControllerProvider.notifier)
                           .playQueue(visible, startIndex: index),
@@ -328,6 +401,145 @@ class _SongList extends ConsumerWidget {
                 ),
         ),
       ],
+    );
+  }
+}
+
+class _BatchSelectionBar extends ConsumerWidget {
+  const _BatchSelectionBar({
+    required this.selectedSongs,
+    required this.totalVisibleCount,
+    required this.onSelectAll,
+    required this.onClear,
+  });
+
+  final List<Song> selectedSongs;
+  final int totalVisibleCount;
+  final VoidCallback onSelectAll;
+  final VoidCallback onClear;
+
+  Future<void> _confirmBatchRemove(BuildContext context, WidgetRef ref) async {
+    if (selectedSongs.isEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Remove ${selectedSongs.length} songs from library?'),
+        content: const Text(
+          'This removes the selected songs from Zivybb, their playlists, and their vibes. The files stay on your device.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final songIds = [for (final song in selectedSongs) song.id];
+    await ref.read(songRepositoryProvider).deleteManyFromLibrary(songIds);
+    await ref.read(vibePlaylistGeneratorProvider).regenerateAll();
+    final playback = ref.read(playbackControllerProvider.notifier);
+    for (final id in songIds) {
+      await playback.removeSongById(id);
+    }
+    onClear();
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
+    final count = selectedSongs.length;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      child: Material(
+        color: scheme.secondaryContainer.withValues(alpha: 0.85),
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          child: Row(
+            children: [
+              IconButton(
+                icon: const Icon(Icons.close, size: 20),
+                tooltip: 'Exit selection',
+                onPressed: onClear,
+              ),
+              Expanded(
+                child: Text(
+                  '$count selected',
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ),
+              if (count < totalVisibleCount)
+                TextButton(onPressed: onSelectAll, child: const Text('All')),
+              IconButton(
+                icon: const Icon(Icons.playlist_play, size: 22),
+                tooltip: 'Play next',
+                onPressed: count == 0
+                    ? null
+                    : () async {
+                        await ref
+                            .read(playbackControllerProvider.notifier)
+                            .playNext(selectedSongs);
+                        onClear();
+                      },
+              ),
+              IconButton(
+                icon: const Icon(Icons.add_to_queue_outlined, size: 20),
+                tooltip: 'Add to queue',
+                onPressed: count == 0
+                    ? null
+                    : () async {
+                        await ref
+                            .read(playbackControllerProvider.notifier)
+                            .addToQueue(selectedSongs);
+                        onClear();
+                      },
+              ),
+              IconButton(
+                icon: const Icon(Icons.playlist_add, size: 22),
+                tooltip: 'Save to playlist',
+                onPressed: count == 0
+                    ? null
+                    : () async {
+                        await SaveToPlaylistSheet.showMultiple(
+                          context,
+                          selectedSongs,
+                        );
+                        onClear();
+                      },
+              ),
+              IconButton(
+                icon: const Icon(Icons.sell_outlined, size: 20),
+                tooltip: 'Batch vibe tags',
+                onPressed: count == 0
+                    ? null
+                    : () async {
+                        await VibeTaggingSheet.showBatch(
+                          context,
+                          selectedSongs,
+                        );
+                        onClear();
+                      },
+              ),
+              IconButton(
+                icon: Icon(Icons.delete_outline, size: 20, color: scheme.error),
+                tooltip: 'Remove from library',
+                onPressed: count == 0
+                    ? null
+                    : () => _confirmBatchRemove(context, ref),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

@@ -21,8 +21,9 @@ class MiniPlayer extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final playback = ref.watch(playbackControllerProvider);
-    final queuedSong = playback.currentSong;
+    final (queuedSong, isPlaying) = ref.watch(
+      playbackControllerProvider.select((s) => (s.currentSong, s.isPlaying)),
+    );
     if (queuedSong == null) {
       return const SizedBox.shrink();
     }
@@ -33,8 +34,12 @@ class MiniPlayer extends ConsumerWidget {
     final song =
         ref.watch(songStreamProvider(queuedSong.id)).value ?? queuedSong;
 
-    final settings =
-        ref.watch(settingsStreamProvider).value ?? const AppSettings();
+    final (showVisualizer, showAlbumArt) = ref.watch(
+      settingsStreamProvider.select((s) {
+        final v = s.value ?? const AppSettings();
+        return (v.showVisualizerInMiniPlayer, v.showAlbumArtInMiniPlayer);
+      }),
+    );
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
@@ -43,14 +48,13 @@ class MiniPlayer extends ConsumerWidget {
         padding: EdgeInsets.zero,
         child: Stack(
           children: [
-            if (settings.showVisualizerInMiniPlayer)
+            if (showVisualizer)
               Positioned.fill(
-                child: Opacity(
-                  opacity: 0.25,
-                  child: IgnorePointer(
-                    child: WaveVisualizer(
-                      color: ref.watch(visualizerColorProvider),
-                    ),
+                child: IgnorePointer(
+                  child: WaveVisualizer(
+                    color: ref
+                        .watch(visualizerColorProvider)
+                        .withValues(alpha: 0.25),
                   ),
                 ),
               ),
@@ -68,7 +72,7 @@ class MiniPlayer extends ConsumerWidget {
                 ),
                 child: Row(
                   children: [
-                    if (settings.showAlbumArtInMiniPlayer) ...[
+                    if (showAlbumArt) ...[
                       SongArtwork(song: song, size: 40),
                       const SizedBox(width: 10),
                     ],
@@ -83,7 +87,7 @@ class MiniPlayer extends ConsumerWidget {
                             overflow: TextOverflow.ellipsis,
                           ),
                           Text(
-                            song.artist,
+                            song.displayArtist,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: Theme.of(context).textTheme.bodySmall,
@@ -108,10 +112,8 @@ class MiniPlayer extends ConsumerWidget {
                       onPressed: () => SaveToPlaylistSheet.show(context, song),
                     ),
                     IconButton(
-                      icon: Icon(
-                        playback.isPlaying ? Icons.pause : Icons.play_arrow,
-                      ),
-                      tooltip: playback.isPlaying ? 'Pause' : 'Play',
+                      icon: Icon(isPlaying ? Icons.pause : Icons.play_arrow),
+                      tooltip: isPlaying ? 'Pause' : 'Play',
                       onPressed: () => ref
                           .read(playbackControllerProvider.notifier)
                           .togglePlayPause(),

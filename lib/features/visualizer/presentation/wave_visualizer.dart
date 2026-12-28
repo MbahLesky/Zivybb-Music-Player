@@ -67,13 +67,12 @@ class _WaveVisualizerState extends ConsumerState<WaveVisualizer>
   /// How fast the peak caps slide back down, in fraction-of-height a second.
   static const _peakFallPerSecond = 0.55;
 
-  /// How fast the rolling loudness reference follows the music, per second.
-  /// Slow enough that a single loud bar doesn't rescale the whole picture,
-  /// fast enough to follow a quiet passage into a chorus.
-  static const _referenceRisePerSecond = 2.4;
+  /// How fast the rolling loudness reference falls back, per second, once the
+  /// music gets quieter. It rises at once — see [VisualizerMath.followBands].
   static const _referenceFallPerSecond = 0.35;
 
   late final Ticker _ticker = createTicker(_onTick);
+  final ValueNotifier<int> _repaintNotifier = ValueNotifier<int>(0);
   late List<double> _barPhases;
   late List<double> _amplitudes;
   late List<double> _peaks;
@@ -86,8 +85,11 @@ class _WaveVisualizerState extends ConsumerState<WaveVisualizer>
 
   /// Last real capture frame, for [VisualizerMath.emphasiseTransients], and
   /// the rolling loudness the levels are normalised against.
+  List<double>? _lastLiveFrame;
+  List<double> _lastCaptureNormalized = const [];
   List<double>? _previousBands;
   double _loudnessReference = 0;
+  List<double> _bandReferences = const [];
 
   /// The tuning in force: an explicit override, else the saved settings.
   ///
@@ -120,13 +122,24 @@ class _WaveVisualizerState extends ConsumerState<WaveVisualizer>
     );
     _lastElapsed = elapsed;
 
-    final raw = live == null
-        ? VisualizerMath.amplitudesAt(
-            elapsedSeconds: elapsed.inMilliseconds / 1000,
-            barPhases: _barPhases,
-            beatsPerMinute: _simulatedTempo,
-          )
-        : _readCapture(live, deltaSeconds);
+    final List<double> raw;
+    if (live == null) {
+      _lastLiveFrame = null;
+      raw = VisualizerMath.amplitudesAt(
+        elapsedSeconds: elapsed.inMilliseconds / 1000,
+        barPhases: _barPhases,
+        beatsPerMinute: _simulatedTempo,
+      );
+    } else if (identical(live, _lastLiveFrame) &&
+        _lastCaptureNormalized.isNotEmpty) {
+      // Android's Visualizer emits at ~20Hz while the display ticks at 60Hz+.
+      // Reusing the normalized result between identical capture frames keeps
+      // transient emphasis from zeroing out on the duplicate ticks.
+      raw = _lastCaptureNormalized;
+    } else {
+      _lastLiveFrame = live;
+      raw = _lastCaptureNormalized = _readCapture(live, deltaSeconds);
+    }
 
     // Shaped before smoothing, so the eased value chases the contrast the
     // user asked for rather than the contrast being flattened back out by
@@ -139,19 +152,21 @@ class _WaveVisualizerState extends ConsumerState<WaveVisualizer>
         ? shaped
         : [for (final value in shaped) value * envelope];
 
-    setState(() {
-      _amplitudes = VisualizerMath.smoothTowards(
-        current: _amplitudes,
-        target: target,
-        attack: tuning.attack,
-        decay: tuning.decay,
-      );
-      final fall = _peakFallPerSecond * deltaSeconds;
-      _peaks = [
-        for (var i = 0; i < _amplitudes.length; i++)
-          math.max(_amplitudes[i], _peaks[i] - fall),
-      ];
-    });
+    // Mutate the amplitude and peak buffers in place and notify the CustomPaint
+    // directly via `_repaintNotifier`, avoiding 60fps widget-tree rebuilds.
+    final nextAmplitudes = VisualizerMath.smoothTowards(
+      current: _amplitudes,
+      target: target,
+      attack: tuning.attack,
+      decay: tuning.decay,
+    );
+    final fall = _peakFallPerSecond * deltaSeconds;
+    for (var i = 0; i < _amplitudes.length; i++) {
+      final amp = nextAmplitudes[i];
+      _amplitudes[i] = amp;
+      _peaks[i] = math.max(amp, _peaks[i] - fall);
+    }
+    _repaintNotifier.value++;
   }
 
   /// Turns one capture frame into bar levels that read as beats.
@@ -169,13 +184,26 @@ class _WaveVisualizerState extends ConsumerState<WaveVisualizer>
     _previousBands = List.of(bands);
 
     final peak = VisualizerMath.peakOf(emphasised);
-    final rate = peak > _loudnessReference
-        ? _referenceRisePerSecond
-        : _referenceFallPerSecond;
-    _loudnessReference +=
-        (peak - _loudnessReference) * (rate * deltaSeconds).clamp(0.0, 1.0);
+    _loudnessReference = peak >= _loudnessReference
+        ? peak
+        : _loudnessReference +
+              (peak - _loudnessReference) *
+                  (_referenceFallPerSecond * deltaSeconds).clamp(0.0, 1.0);
 
-    return VisualizerMath.normalise(emphasised, _loudnessReference);
+    // Per-band references, so the treble is judged against the treble and
+    // not against the (always louder) bass — what keeps the tall bars from
+    // piling up on the left.
+    _bandReferences = VisualizerMath.followBands(
+      _bandReferences,
+      emphasised,
+      fall: _referenceFallPerSecond * deltaSeconds,
+    );
+
+    return VisualizerMath.normaliseBalanced(
+      emphasised,
+      _bandReferences,
+      _loudnessReference,
+    );
   }
 
   /// The build-in/fade-out multiplier for where the track currently is.
@@ -190,13 +218,17 @@ class _WaveVisualizerState extends ConsumerState<WaveVisualizer>
   @override
   void dispose() {
     _ticker.dispose();
+    _repaintNotifier.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final playback = ref.watch(playbackControllerProvider);
-    final song = playback.currentSong;
+    final (songId, isPlaying) = ref.watch(
+      playbackControllerProvider.select(
+        (s) => (s.currentSong?.id, s.isPlaying),
+      ),
+    );
     final style = ref.watch(visualizerStyleProvider);
     // Watched (not just read in the ticker) so a change to the bar count
     // rebuilds and resizes the arrays below on the next frame.
@@ -206,29 +238,31 @@ class _WaveVisualizerState extends ConsumerState<WaveVisualizer>
       _amplitudes = List.filled(_barCount, 0.08);
       _peaks = List.filled(_barCount, 0.08);
       _barPhases = VisualizerMath.barPhasesFor(
-        song?.id.hashCode ?? 0,
+        songId?.hashCode ?? 0,
         _barCount,
       );
     }
-    if (song?.id != _lastSongId) {
-      _lastSongId = song?.id;
+    if (songId != _lastSongId) {
+      _lastSongId = songId;
       _barPhases = VisualizerMath.barPhasesFor(
-        song?.id.hashCode ?? 0,
+        songId?.hashCode ?? 0,
         _barCount,
       );
-      _simulatedTempo = VisualizerMath.simulatedTempoFor(
-        song?.id.hashCode ?? 0,
-      );
+      _simulatedTempo = VisualizerMath.simulatedTempoFor(songId?.hashCode ?? 0);
       // The previous track's loudness says nothing about this one, and
       // carrying it over would open the new track badly over- or
       // under-scaled until the reference caught up.
+      _lastLiveFrame = null;
+      _lastCaptureNormalized = const [];
       _previousBands = null;
       _loudnessReference = 0;
+      _bandReferences = const [];
     }
 
-    if (playback.isPlaying && !_ticker.isActive) {
+    if (isPlaying && !_ticker.isActive) {
+      _lastElapsed = Duration.zero;
       _ticker.start();
-    } else if (!playback.isPlaying && _ticker.isActive) {
+    } else if (!isPlaying && _ticker.isActive) {
       _ticker.stop();
     }
 
@@ -242,6 +276,7 @@ class _WaveVisualizerState extends ConsumerState<WaveVisualizer>
         amplitudes: _amplitudes,
         peaks: _peaks,
         color: color,
+        repaint: _repaintNotifier,
       ),
     );
 

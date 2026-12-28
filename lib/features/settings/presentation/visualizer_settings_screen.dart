@@ -18,8 +18,12 @@ class VisualizerSettingsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings =
-        ref.watch(settingsStreamProvider).value ?? const AppSettings();
+    final (visualizerColorHex, visualizerStyle) = ref.watch(
+      settingsStreamProvider.select((s) {
+        final v = s.value ?? const AppSettings();
+        return (v.visualizerColorHex, v.visualizerStyle);
+      }),
+    );
     final controller = ref.read(settingsControllerProvider.notifier);
     final theme = Theme.of(context);
 
@@ -55,7 +59,7 @@ class VisualizerSettingsScreen extends ConsumerWidget {
                     Text('Color', style: theme.textTheme.titleMedium),
                     const SizedBox(height: 12),
                     ColorSwatchPicker(
-                      selectedHex: settings.visualizerColorHex,
+                      selectedHex: visualizerColorHex,
                       onSelected: controller.setVisualizerColor,
                       allowCustom: true,
                     ),
@@ -78,16 +82,16 @@ class VisualizerSettingsScreen extends ConsumerWidget {
                             label: Text(style.label),
                             labelStyle: TextStyle(
                               fontWeight: FontWeight.w600,
-                              color: settings.visualizerStyle == style
+                              color: visualizerStyle == style
                                   ? theme.colorScheme.onPrimaryContainer
                                   : theme.colorScheme.onSurfaceVariant,
                             ),
-                            selected: settings.visualizerStyle == style,
+                            selected: visualizerStyle == style,
                             selectedColor: theme.colorScheme.primaryContainer,
                             backgroundColor:
                                 theme.colorScheme.surfaceContainerHighest,
                             side: BorderSide(
-                              color: settings.visualizerStyle == style
+                              color: visualizerStyle == style
                                   ? theme.colorScheme.primary
                                   : theme.colorScheme.outlineVariant,
                             ),
@@ -413,8 +417,22 @@ class _PlacementCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings =
-        ref.watch(settingsStreamProvider).value ?? const AppSettings();
+    final (
+      visualizerPlacement,
+      visualizerStyle,
+      visualizerAsArtworkFallback,
+      showVisualizerInMiniPlayer,
+    ) = ref.watch(
+      settingsStreamProvider.select((s) {
+        final v = s.value ?? const AppSettings();
+        return (
+          v.visualizerPlacement,
+          v.visualizerStyle,
+          v.visualizerAsArtworkFallback,
+          v.showVisualizerInMiniPlayer,
+        );
+      }),
+    );
     final controller = ref.read(settingsControllerProvider.notifier);
     final theme = Theme.of(context);
 
@@ -431,7 +449,7 @@ class _PlacementCard extends ConsumerWidget {
             ),
           ),
           RadioGroup<VisualizerPlacement>(
-            groupValue: settings.visualizerPlacement,
+            groupValue: visualizerPlacement,
             onChanged: (placement) {
               if (placement != null) {
                 controller.setVisualizerPlacement(placement);
@@ -445,17 +463,14 @@ class _PlacementCard extends ConsumerWidget {
                     value: placement,
                     title: Text(placement.label),
                     subtitle: Text(
-                      _placementDescription(
-                        placement,
-                        settings.visualizerStyle,
-                      ),
+                      _placementDescription(placement, visualizerStyle),
                     ),
                     // Bloom is one closed blob with no direction to read
                     // progress along, so it cannot be a track. Disabled and
                     // explained rather than offered and ignored.
                     enabled:
                         placement != VisualizerPlacement.seekBar ||
-                        settings.visualizerStyle.supportsSeekBar,
+                        visualizerStyle.supportsSeekBar,
                   ),
               ],
             ),
@@ -469,12 +484,10 @@ class _PlacementCard extends ConsumerWidget {
               'would be, instead of a music-note placeholder.',
             ),
             isThreeLine: true,
-            value: settings.visualizerAsArtworkFallback,
+            value: visualizerAsArtworkFallback,
             // Moot while the visualizer already replaces the artwork for
             // every song, so it is disabled rather than quietly ineffective.
-            onChanged:
-                settings.visualizerPlacement ==
-                    VisualizerPlacement.replaceArtwork
+            onChanged: visualizerPlacement == VisualizerPlacement.replaceArtwork
                 ? null
                 : controller.setVisualizerAsArtworkFallback,
           ),
@@ -482,7 +495,7 @@ class _PlacementCard extends ConsumerWidget {
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Behind the mini player'),
-            value: settings.showVisualizerInMiniPlayer,
+            value: showVisualizerInMiniPlayer,
             onChanged: controller.setShowVisualizerInMiniPlayer,
           ),
         ],
@@ -521,8 +534,11 @@ class _RealVisualizerCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings =
-        ref.watch(settingsStreamProvider).value ?? const AppSettings();
+    final realVisualizerEnabled = ref.watch(
+      settingsStreamProvider.select(
+        (s) => s.value?.realVisualizerEnabled ?? false,
+      ),
+    );
     final theme = Theme.of(context);
     final isLive = ref.watch(realVisualizerActiveProvider);
 
@@ -538,10 +554,10 @@ class _RealVisualizerCard extends ConsumerWidget {
               'audio through an API behind it. Zivybb never records.',
             ),
             isThreeLine: true,
-            value: settings.realVisualizerEnabled,
+            value: realVisualizerEnabled,
             onChanged: (enabled) => _toggle(context, ref, enabled),
           ),
-          if (settings.realVisualizerEnabled) ...[
+          if (realVisualizerEnabled) ...[
             const SizedBox(height: 4),
             Row(
               children: [

@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 
 import '../../../data/models/song.dart';
 import '../../vibe_tagging/application/vibe_tagging_controller.dart';
+import 'library_controller.dart';
 
 /// What a list can be ordered by.
 ///
@@ -269,6 +270,67 @@ final libraryVibeCategoryNameProvider = Provider<String?>((ref) {
   }
   return null;
 });
+
+bool _sameDisplayedSongs(List<Song> a, List<Song> b) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (!a[i].hasSameDisplayFields(b[i])) return false;
+  }
+  return true;
+}
+
+class _FilteredLibraryNotifier extends Notifier<List<Song>> {
+  @override
+  List<Song> build() {
+    final songs = ref.watch(libraryStreamProvider).value ?? const <Song>[];
+    final next = applyLibraryView(
+      songs,
+      query: ref.watch(librarySearchQueryProvider),
+      view: ref.watch(libraryViewProvider),
+      vibeTaggedSongIds: ref.watch(vibeTaggedSongIdsProvider),
+      restrictToSongIds: ref.watch(libraryVibeCategoryRestrictionProvider),
+    );
+    final prev = stateOrNull;
+    if (prev != null && _sameDisplayedSongs(prev, next)) {
+      return prev;
+    }
+    return next;
+  }
+}
+
+/// Memoized filtered and sorted library list for the All Songs tab and
+/// library-wide shuffle action. Deduplicates emissions when only play-history
+/// counters change without altering the visible order or row fields.
+final filteredLibraryProvider =
+    NotifierProvider<_FilteredLibraryNotifier, List<Song>>(
+      _FilteredLibraryNotifier.new,
+    );
+
+class _FilteredLikedSongsNotifier extends Notifier<List<Song>> {
+  @override
+  List<Song> build() {
+    final songs = ref.watch(likedSongsStreamProvider).value ?? const <Song>[];
+    final next = applyLibraryView(
+      songs,
+      query: ref.watch(librarySearchQueryProvider),
+      view: ref.watch(libraryViewProvider),
+      vibeTaggedSongIds: ref.watch(vibeTaggedSongIdsProvider),
+      restrictToSongIds: ref.watch(libraryVibeCategoryRestrictionProvider),
+    );
+    final prev = stateOrNull;
+    if (prev != null && _sameDisplayedSongs(prev, next)) {
+      return prev;
+    }
+    return next;
+  }
+}
+
+/// Memoized filtered and sorted list for the Liked Songs tab.
+final filteredLikedSongsProvider =
+    NotifierProvider<_FilteredLikedSongsNotifier, List<Song>>(
+      _FilteredLikedSongsNotifier.new,
+    );
 
 /// Applies the active search query, filters, and order to [songs].
 ///

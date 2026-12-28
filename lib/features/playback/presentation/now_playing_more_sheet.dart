@@ -35,6 +35,7 @@ class NowPlayingMoreSheet extends ConsumerWidget {
     super.key,
     required this.canRemoveFromPlaylist,
     this.showTransportExtras = false,
+    this.canSetRingtone = true,
   });
 
   final bool canRemoveFromPlaylist;
@@ -45,10 +46,15 @@ class NowPlayingMoreSheet extends ConsumerWidget {
   /// with duplicates of buttons already on view.
   final bool showTransportExtras;
 
+  /// False for video files and `content://` URIs that cannot be assigned as a
+  /// system ringtone via file copy.
+  final bool canSetRingtone;
+
   static Future<NowPlayingMoreAction?> show(
     BuildContext context, {
     required bool canRemoveFromPlaylist,
     bool showTransportExtras = false,
+    bool canSetRingtone = true,
   }) {
     return showModalBottomSheet<NowPlayingMoreAction>(
       context: context,
@@ -59,6 +65,7 @@ class NowPlayingMoreSheet extends ConsumerWidget {
       builder: (_) => NowPlayingMoreSheet(
         canRemoveFromPlaylist: canRemoveFromPlaylist,
         showTransportExtras: showTransportExtras,
+        canSetRingtone: canSetRingtone,
       ),
     );
   }
@@ -116,12 +123,13 @@ class NowPlayingMoreSheet extends ConsumerWidget {
               onTap: () =>
                   Navigator.of(context).pop(NowPlayingMoreAction.equalizer),
             ),
-            ListTile(
-              leading: const Icon(Icons.ring_volume),
-              title: const Text('Set as ringtone'),
-              onTap: () =>
-                  Navigator.of(context).pop(NowPlayingMoreAction.setRingtone),
-            ),
+            if (canSetRingtone)
+              ListTile(
+                leading: const Icon(Icons.ring_volume),
+                title: const Text('Set as ringtone'),
+                onTap: () =>
+                    Navigator.of(context).pop(NowPlayingMoreAction.setRingtone),
+              ),
             if (canRemoveFromPlaylist)
               ListTile(
                 leading: const Icon(Icons.playlist_remove),
@@ -177,8 +185,11 @@ class _TransportExtras extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
-    final playback = ref.watch(playbackControllerProvider);
-    final song = playback.currentSong;
+    final (song, shuffleEnabled, repeatMode) = ref.watch(
+      playbackControllerProvider.select(
+        (s) => (s.currentSong, s.shuffleEnabled, s.repeatMode),
+      ),
+    );
     // Watched separately for the same reason Now Playing does: the queue
     // holds a snapshot, so its like state goes stale.
     final isLiked = song == null
@@ -205,25 +216,21 @@ class _TransportExtras extends ConsumerWidget {
         ),
         ListTile(
           leading: Icon(
-            playback.shuffleEnabled ? Icons.shuffle_on_outlined : Icons.shuffle,
-            color: playback.shuffleEnabled ? scheme.primary : null,
+            shuffleEnabled ? Icons.shuffle_on_outlined : Icons.shuffle,
+            color: shuffleEnabled ? scheme.primary : null,
           ),
           title: const Text('Shuffle'),
-          subtitle: Text(playback.shuffleEnabled ? 'On' : 'Off'),
+          subtitle: Text(shuffleEnabled ? 'On' : 'Off'),
           onTap: () =>
               Navigator.of(context).pop(NowPlayingMoreAction.toggleShuffle),
         ),
         ListTile(
           leading: Icon(
-            playback.repeatMode == RepeatMode.one
-                ? Icons.repeat_one
-                : Icons.repeat,
-            color: playback.repeatMode == RepeatMode.off
-                ? null
-                : scheme.primary,
+            repeatMode == RepeatMode.one ? Icons.repeat_one : Icons.repeat,
+            color: repeatMode == RepeatMode.off ? null : scheme.primary,
           ),
           title: const Text('Repeat'),
-          subtitle: Text(switch (playback.repeatMode) {
+          subtitle: Text(switch (repeatMode) {
             RepeatMode.off => 'Off',
             RepeatMode.all => 'All',
             RepeatMode.one => 'This track',

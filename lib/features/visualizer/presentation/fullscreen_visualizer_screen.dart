@@ -7,6 +7,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../../../core/theme/app_gradients.dart';
 import '../../../data/models/app_settings.dart';
+import '../../../data/repositories/song_repository.dart';
 import '../../playback/application/playback_controller.dart';
 import '../../settings/application/settings_controller.dart';
 import 'wave_visualizer.dart';
@@ -37,7 +38,17 @@ class _FullScreenVisualizerScreenState
   @override
   void initState() {
     super.initState();
-    WakelockPlus.enable();
+    ref.listenManual<bool>(
+      playbackControllerProvider.select((s) => s.isPlaying),
+      (_, isPlaying) {
+        if (isPlaying) {
+          WakelockPlus.enable();
+        } else {
+          WakelockPlus.disable();
+        }
+      },
+      fireImmediately: true,
+    );
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     _scheduleAutoHide();
   }
@@ -77,8 +88,12 @@ class _FullScreenVisualizerScreenState
 
   @override
   Widget build(BuildContext context) {
-    final playback = ref.watch(playbackControllerProvider);
-    final song = playback.currentSong;
+    final (queuedSong, isPlaying) = ref.watch(
+      playbackControllerProvider.select((s) => (s.currentSong, s.isPlaying)),
+    );
+    final song = queuedSong == null
+        ? null
+        : ref.watch(songStreamProvider(queuedSong.id)).value ?? queuedSong;
     final scheme = Theme.of(context).colorScheme;
 
     return PopScope(
@@ -172,31 +187,40 @@ class _FullScreenVisualizerScreenState
                                 iconSize: 32,
                                 icon: const Icon(Icons.skip_previous),
                                 tooltip: 'Previous',
-                                onPressed: () => ref
-                                    .read(playbackControllerProvider.notifier)
-                                    .previous(),
+                                onPressed: () {
+                                  _scheduleAutoHide();
+                                  ref
+                                      .read(playbackControllerProvider.notifier)
+                                      .previous();
+                                },
                               ),
                               const SizedBox(width: 16),
                               IconButton(
                                 iconSize: 48,
                                 icon: Icon(
-                                  playback.isPlaying
+                                  isPlaying
                                       ? Icons.pause_circle_filled
                                       : Icons.play_circle_filled,
                                 ),
-                                tooltip: playback.isPlaying ? 'Pause' : 'Play',
-                                onPressed: () => ref
-                                    .read(playbackControllerProvider.notifier)
-                                    .togglePlayPause(),
+                                tooltip: isPlaying ? 'Pause' : 'Play',
+                                onPressed: () {
+                                  _scheduleAutoHide();
+                                  ref
+                                      .read(playbackControllerProvider.notifier)
+                                      .togglePlayPause();
+                                },
                               ),
                               const SizedBox(width: 16),
                               IconButton(
                                 iconSize: 32,
                                 icon: const Icon(Icons.skip_next),
                                 tooltip: 'Next',
-                                onPressed: () => ref
-                                    .read(playbackControllerProvider.notifier)
-                                    .next(),
+                                onPressed: () {
+                                  _scheduleAutoHide();
+                                  ref
+                                      .read(playbackControllerProvider.notifier)
+                                      .next();
+                                },
                               ),
                             ],
                           ),

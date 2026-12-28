@@ -39,23 +39,23 @@ lib/
 │
 ├── features/                 # One folder per feature
 │   ├── playback/
-│   │   ├── presentation/      # Now Playing screen, mini-player, controls
+│   │   ├── presentation/      # Now Playing, mini-player, queue, lyrics sheet, speed/pitch sheet
 │   │   ├── application/       # Playback state/controllers
 │   │   └── domain/             # Playback-specific logic (crossfade, gapless)
 │   │
 │   ├── library/
-│   │   ├── presentation/      # Home/library screen, folder browser
+│   │   ├── presentation/      # Library, folder browser, listening stats, missing files
 │   │   └── application/
 │   │
 │   ├── playlists/
-│   │   ├── presentation/      # Playlist list, playlist detail
+│   │   ├── presentation/      # Playlist list, playlist detail, Vibe Blender sheet
 │   │   └── application/
 │   │
 │   ├── visualizer/
 │   │   ├── presentation/      # Wave visualizer widget
 │   │   └── application/       # Beat-detection / rendering logic
 │   │
-│   ├── mood_tagging/
+│   ├── vibe_tagging/
 │   │   ├── presentation/      # Tagging UI, auto-generated mood playlists
 │   │   └── application/
 │   │
@@ -67,7 +67,7 @@ lib/
 │   │   └── presentation/      # Metadata editing screen
 │   │
 │   └── settings/
-│       ├── presentation/      # Settings, theme picker, equalizer presets
+│       ├── presentation/      # Settings, theme picker, equalizer + audio effects, backup/restore
 │       └── application/
 │
 ├── shared/                   # Reusable, feature-agnostic UI

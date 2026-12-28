@@ -1,7 +1,10 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:zivybb/data/models/song.dart';
 import 'package:zivybb/features/library/application/library_view_controller.dart';
+import 'package:zivybb/features/library/presentation/library_view_sheet.dart';
 
 Song _song({
   required String id,
@@ -424,5 +427,99 @@ void main() {
       expect(view.describe(), contains('Liked only'));
       expect(view.describe(), contains('Most played first'));
     });
+  });
+
+  group('LibraryViewControls', () {
+    testWidgets(
+      'synchronizes TextField text across multiple mounted LibraryViewControls instances',
+      (tester) async {
+        await tester.pumpWidget(
+          const ProviderScope(
+            child: MaterialApp(
+              home: Scaffold(
+                body: Column(
+                  children: [
+                    LibraryViewControls(key: ValueKey('controls-1')),
+                    LibraryViewControls(key: ValueKey('controls-2')),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final field1 = find.descendant(
+          of: find.byKey(const ValueKey('controls-1')),
+          matching: find.byType(TextField),
+        );
+        final field2 = find.descendant(
+          of: find.byKey(const ValueKey('controls-2')),
+          matching: find.byType(TextField),
+        );
+
+        await tester.enterText(field1, 'blue');
+        await tester.pump();
+
+        expect(tester.widget<TextField>(field2).controller?.text, 'blue');
+
+        // Clearing search on the second control clears the first control too.
+        final clearButton2 = find.descendant(
+          of: find.byKey(const ValueKey('controls-2')),
+          matching: find.byIcon(Icons.clear),
+        );
+        await tester.tap(clearButton2);
+        await tester.pump();
+
+        expect(tester.widget<TextField>(field1).controller?.text, isEmpty);
+        expect(tester.widget<TextField>(field2).controller?.text, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'LibraryViewButton excludes deviceFolder from badge count when showFolderFilter is false',
+      (tester) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              libraryViewProvider.overrideWith(
+                (ref) => const LibraryView(deviceFolder: '/music/Rock'),
+              ),
+            ],
+            child: const MaterialApp(
+              home: Scaffold(
+                body: Column(
+                  children: [
+                    LibraryViewButton(
+                      key: ValueKey('with-folder'),
+                      showFolderFilter: true,
+                    ),
+                    LibraryViewButton(
+                      key: ValueKey('without-folder'),
+                      showFolderFilter: false,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final withFolderBadge = tester.widget<Badge>(
+          find.descendant(
+            of: find.byKey(const ValueKey('with-folder')),
+            matching: find.byType(Badge),
+          ),
+        );
+        final withoutFolderBadge = tester.widget<Badge>(
+          find.descendant(
+            of: find.byKey(const ValueKey('without-folder')),
+            matching: find.byType(Badge),
+          ),
+        );
+
+        expect(withFolderBadge.isLabelVisible, isTrue);
+        expect(withoutFolderBadge.isLabelVisible, isFalse);
+      },
+    );
   });
 }

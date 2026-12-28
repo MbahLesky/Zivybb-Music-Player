@@ -169,6 +169,9 @@ class SongRepository {
           title: Value(old.title),
           artist: Value(old.artist),
           album: Value(old.album),
+          lyrics: Value(
+            (old.lyrics?.trim().isNotEmpty ?? false) ? old.lyrics : kept.lyrics,
+          ),
           isLiked: Value(old.isLiked || kept.isLiked),
           playCount: Value(old.playCount + kept.playCount),
           lastPlayedAt: Value(
@@ -278,38 +281,99 @@ class SongRepository {
     await _removeSongs(doomed);
   }
 
+  /// Splits [items] into chunks of at most [chunkSize] so SQLite's bind
+  /// parameter limit (999 on older Android builds) is never exceeded by `.isIn`.
+  static Iterable<List<T>> _chunked<T>(
+    Iterable<T> items, {
+    int chunkSize = 500,
+  }) sync* {
+    final list = items is List<T> ? items : items.toList(growable: false);
+    for (var i = 0; i < list.length; i += chunkSize) {
+      final end = (i + chunkSize < list.length) ? i + chunkSize : list.length;
+      yield list.sublist(i, end);
+    }
+  }
+
   /// Deletes [songIds] and everything pointing at them, in one transaction.
   Future<void> _removeSongs(List<String> songIds) async {
     if (songIds.isEmpty) return;
     await _database.transaction(() async {
-      await (_database.delete(
-        _database.songVibes,
-      )..where((t) => t.songId.isIn(songIds))).go();
-      await (_database.delete(
-        _database.playlistSongs,
-      )..where((t) => t.songId.isIn(songIds))).go();
-      await (_database.delete(
-        _database.gameScores,
-      )..where((t) => t.songId.isIn(songIds))).go();
-      await (_database.delete(
-        _database.songs,
-      )..where((t) => t.id.isIn(songIds))).go();
+      for (final chunk in _chunked(songIds)) {
+        await (_database.delete(
+          _database.songVibes,
+        )..where((t) => t.songId.isIn(chunk))).go();
+        await (_database.delete(
+          _database.playlistSongs,
+        )..where((t) => t.songId.isIn(chunk))).go();
+        await (_database.delete(
+          _database.gameScores,
+        )..where((t) => t.songId.isIn(chunk))).go();
+        await (_database.delete(
+          _database.songs,
+        )..where((t) => t.id.isIn(chunk))).go();
+      }
     });
   }
 
-  /// Checks every cached song's file for existence and updates [isMissing]
-  /// accordingly (SRS F-5.3). Awaits each check in turn — async `dart:io`
-  /// calls are dispatched off the main isolate's event loop, so this
-  /// doesn't block the UI (SRS N-3) — rather than spawning a dedicated
-  /// isolate, which is more than a personal-sized library needs.
+  /// Removes multiple songs from the library in a single transaction.
+  Future<void> deleteManyFromLibrary(List<String> songIds) =>
+      _removeSongs(songIds);
+
+  /// Checks every cached song's file for existence in parallel chunks and
+  /// batches any [isMissing] updates into a single database write (SRS F-5.3).
   Future<void> detectMissingFiles() async {
     final rows = await _database.select(_database.songs).get();
-    for (final row in rows) {
-      final isMissingNow = !await File(row.filePath).exists();
-      if (isMissingNow != row.isMissing) {
-        await setMissing(row.id, isMissingNow);
+    if (rows.isEmpty) return;
+
+    final nowMissingIds = <String>[];
+    final nowPresentIds = <String>[];
+    const chunkSize = 32;
+
+    for (var i = 0; i < rows.length; i += chunkSize) {
+      final end = (i + chunkSize < rows.length) ? i + chunkSize : rows.length;
+      final chunk = rows.sublist(i, end);
+      final existsList = await Future.wait(
+        chunk.map((row) {
+          // Android MediaStore `content://` URIs (used for videos on Android Q+)
+          // are not filesystem paths, so `File(...).exists()` would always fail
+          // and falsely flag every video as missing.
+          if (row.filePath.startsWith('content://')) {
+            return Future<bool>.value(true);
+          }
+          return File(row.filePath).exists();
+        }),
+      );
+      for (var j = 0; j < chunk.length; j++) {
+        final row = chunk[j];
+        final isMissingNow = !existsList[j];
+        if (isMissingNow != row.isMissing) {
+          if (isMissingNow) {
+            nowMissingIds.add(row.id);
+          } else {
+            nowPresentIds.add(row.id);
+          }
+        }
       }
     }
+
+    if (nowMissingIds.isEmpty && nowPresentIds.isEmpty) return;
+
+    await _database.batch((batch) {
+      for (final chunk in _chunked(nowMissingIds)) {
+        batch.update(
+          _database.songs,
+          const SongsCompanion(isMissing: Value(true)),
+          where: (t) => t.id.isIn(chunk),
+        );
+      }
+      for (final chunk in _chunked(nowPresentIds)) {
+        batch.update(
+          _database.songs,
+          const SongsCompanion(isMissing: Value(false)),
+          where: (t) => t.id.isIn(chunk),
+        );
+      }
+    });
   }
 
   Future<void> setMissing(String songId, bool isMissing) {
@@ -321,30 +385,140 @@ class SongRepository {
   /// Points a song at a newly found file location and clears [isMissing]
   /// (SRS F-5.4).
   ///
-  /// A scan has usually found the moved file already and cached it as a song
-  /// of its own. The two are then merged, rather than leaving one track
-  /// listed twice. When it hasn't, the next [refreshFromDevice] does it.
-  Future<void> relink(String songId, String newFilePath) async {
-    final alreadyCached =
-        await (_database.select(_database.songs)
-              ..where(
-                (t) =>
-                    t.filePath.equals(newFilePath) & t.id.equals(songId).not(),
-              )
-              ..limit(1))
-            .getSingleOrNull();
-    if (alreadyCached != null) {
-      await _mergeInto(from: songId, into: alreadyCached.id);
-      return;
-    }
-    await (_database.update(
-      _database.songs,
-    )..where((t) => t.id.equals(songId))).write(
-      SongsCompanion(
-        filePath: Value(newFilePath),
-        isMissing: const Value(false),
-      ),
-    );
+  /// If a device rescan already inserted a fresh row at [newFilePath] under a
+  /// new media-store ID before relink ran, merges any user state from that
+  /// duplicate row into [songId] and removes the duplicate so the library does
+  /// not end up with two entries for the same file.
+  Future<void> relink(String songId, String newFilePath) {
+    return _database.transaction(() async {
+      final target = await (_database.select(
+        _database.songs,
+      )..where((t) => t.id.equals(songId))).getSingleOrNull();
+      if (target == null) return;
+
+      final duplicates =
+          await (_database.select(_database.songs)..where(
+                (t) => t.filePath.equals(newFilePath) & t.id.isNotValue(songId),
+              ))
+              .get();
+
+      var mergedLiked = target.isLiked;
+      var mergedPlayCount = target.playCount;
+      var mergedLastPlayedAt = target.lastPlayedAt;
+      var mergedLyrics = target.lyrics;
+
+      if (duplicates.isNotEmpty) {
+        final duplicateIds = [for (final dup in duplicates) dup.id];
+        for (final dup in duplicates) {
+          if (dup.isLiked) mergedLiked = true;
+          mergedPlayCount += dup.playCount;
+          if (dup.lastPlayedAt != null &&
+              (mergedLastPlayedAt == null ||
+                  dup.lastPlayedAt!.isAfter(mergedLastPlayedAt))) {
+            mergedLastPlayedAt = dup.lastPlayedAt;
+          }
+          if ((mergedLyrics == null || mergedLyrics.trim().isEmpty) &&
+              dup.lyrics != null &&
+              dup.lyrics!.trim().isNotEmpty) {
+            mergedLyrics = dup.lyrics;
+          }
+        }
+
+        final dupVibes = <SongVibeRow>[];
+        final dupPlaylistRows = <PlaylistSongRow>[];
+        final dupGameScores = <GameScoreRow>[];
+        for (final chunk in _chunked(duplicateIds)) {
+          dupVibes.addAll(
+            await (_database.select(
+              _database.songVibes,
+            )..where((t) => t.songId.isIn(chunk))).get(),
+          );
+          dupPlaylistRows.addAll(
+            await (_database.select(
+              _database.playlistSongs,
+            )..where((t) => t.songId.isIn(chunk))).get(),
+          );
+          dupGameScores.addAll(
+            await (_database.select(
+              _database.gameScores,
+            )..where((t) => t.songId.isIn(chunk))).get(),
+          );
+        }
+        for (final vibe in dupVibes) {
+          await _database
+              .into(_database.songVibes)
+              .insert(
+                SongVibesCompanion.insert(
+                  songId: songId,
+                  vibeTagId: vibe.vibeTagId,
+                ),
+                mode: InsertMode.insertOrIgnore,
+              );
+        }
+
+        for (final row in dupPlaylistRows) {
+          await _database
+              .into(_database.playlistSongs)
+              .insert(
+                PlaylistSongsCompanion.insert(
+                  playlistId: row.playlistId,
+                  songId: songId,
+                  position: row.position,
+                ),
+                mode: InsertMode.insertOrIgnore,
+              );
+        }
+
+        if (dupGameScores.isNotEmpty) {
+          final existingScore = await (_database.select(
+            _database.gameScores,
+          )..where((t) => t.songId.equals(songId))).getSingleOrNull();
+          var bestHighScore = existingScore?.highScore ?? 0;
+          var bestMaxCombo = existingScore?.maxCombo ?? 0;
+          var totalPlays = existingScore?.playCount ?? 0;
+          var latestUpdatedAt =
+              existingScore?.updatedAt ?? dupGameScores.first.updatedAt;
+          for (final score in dupGameScores) {
+            if (score.highScore > bestHighScore) {
+              bestHighScore = score.highScore;
+            }
+            if (score.maxCombo > bestMaxCombo) {
+              bestMaxCombo = score.maxCombo;
+            }
+            totalPlays += score.playCount;
+            if (score.updatedAt.isAfter(latestUpdatedAt)) {
+              latestUpdatedAt = score.updatedAt;
+            }
+          }
+          await _database
+              .into(_database.gameScores)
+              .insertOnConflictUpdate(
+                GameScoresCompanion.insert(
+                  songId: songId,
+                  highScore: Value(bestHighScore),
+                  maxCombo: Value(bestMaxCombo),
+                  playCount: Value(totalPlays),
+                  updatedAt: latestUpdatedAt,
+                ),
+              );
+        }
+
+        await _removeSongs(duplicateIds);
+      }
+
+      await (_database.update(
+        _database.songs,
+      )..where((t) => t.id.equals(songId))).write(
+        SongsCompanion(
+          filePath: Value(newFilePath),
+          isMissing: const Value(false),
+          isLiked: Value(mergedLiked),
+          playCount: Value(mergedPlayCount),
+          lastPlayedAt: Value(mergedLastPlayedAt),
+          lyrics: Value(mergedLyrics),
+        ),
+      );
+    });
   }
 
   /// Removes a song from the library entirely (Screens.md #14: "remove from
@@ -415,6 +589,8 @@ class SongRepository {
     required String title,
     required String artist,
     required String album,
+    String? lyrics,
+    bool updateLyrics = false,
   }) {
     return (_database.update(
       _database.songs,
@@ -423,6 +599,19 @@ class SongRepository {
         title: Value(title),
         artist: Value(artist),
         album: Value(album),
+        lyrics: updateLyrics ? Value(lyrics) : const Value.absent(),
+      ),
+    );
+  }
+
+  /// Saves or clears custom / `.lrc` lyrics for [songId] in Zivybb's cache.
+  Future<void> updateLyrics(String songId, String? lyrics) {
+    final trimmed = lyrics?.trim();
+    return (_database.update(
+      _database.songs,
+    )..where((t) => t.id.equals(songId))).write(
+      SongsCompanion(
+        lyrics: Value(trimmed == null || trimmed.isEmpty ? null : trimmed),
       ),
     );
   }
@@ -443,13 +632,25 @@ class SongRepository {
     return rows.map(Song.fromRow).toList(growable: false);
   }
 
-  /// One-off (non-reactive) fetch of songs with backup-worthy state (liked
-  /// or vibe-tagged), used by `BackupRepository`.
+  /// One-off (non-reactive) fetch of songs with backup-worthy state (liked,
+  /// vibe-tagged, or carrying custom lyrics), used by `BackupRepository`.
   Future<List<Song>> taggedOrLikedSongs(Set<String> vibeTaggedSongIds) async {
-    final query = _database.select(_database.songs)
-      ..where((t) => t.isLiked.equals(true) | t.id.isIn(vibeTaggedSongIds));
-    final rows = await query.get();
-    return rows.map(Song.fromRow).toList(growable: false);
+    final byId = <String, Song>{};
+    final likedOrWithLyrics = await (_database.select(
+      _database.songs,
+    )..where((t) => t.isLiked.equals(true) | t.lyrics.isNotNull())).get();
+    for (final row in likedOrWithLyrics) {
+      byId[row.id] = Song.fromRow(row);
+    }
+    for (final chunk in _chunked(vibeTaggedSongIds)) {
+      final rows = await (_database.select(
+        _database.songs,
+      )..where((t) => t.id.isIn(chunk))).get();
+      for (final row in rows) {
+        byId[row.id] = Song.fromRow(row);
+      }
+    }
+    return byId.values.toList(growable: false);
   }
 }
 

@@ -269,6 +269,106 @@ void main() {
       )..where((t) => t.id.equals('a'))).getSingle();
       expect(row.filePath, '/old/song.mp3');
     });
+
+    test(
+      'deduplicates when a scan already inserted a new row at the relocated path',
+      () async {
+        // Original song 'a' is liked and missing; scan already added 'dup' at
+        // the new path before relink ran.
+        await database
+            .into(database.songs)
+            .insert(
+              SongsCompanion.insert(
+                id: 'a',
+                filePath: '/old/song.mp3',
+                title: 'Blue Monday',
+                artist: 'New Order',
+                album: 'Power',
+                durationMs: 180000,
+                isLiked: const Value(true),
+                playCount: const Value(5),
+                isMissing: const Value(true),
+              ),
+            );
+        await insertSong(
+          'dup',
+          filePath: '/new/song.mp3',
+          title: 'Blue Monday',
+          artist: 'New Order',
+          isMissing: false,
+        );
+
+        final songs = SongRepository(
+          database: database,
+          scanner: FakeScanner(),
+        );
+        await MissingFileService(
+          songRepository: songs,
+          scanner: FakeScanner([
+            deviceSong(
+              id: 'dup',
+              filePath: '/new/song.mp3',
+              title: 'Blue Monday',
+              artist: 'New Order',
+            ),
+          ]),
+        ).autoRelinkAll();
+
+        final all = await songs.allSongs();
+        expect(all.map((s) => s.id).toList(), ['a']);
+        expect(all.single.filePath, '/new/song.mp3');
+        expect(all.single.isMissing, isFalse);
+        expect(all.single.isLiked, isTrue);
+        expect(all.single.playCount, 5);
+      },
+    );
+
+    test('scans video files when relinking a missing video track', () async {
+      await database
+          .into(database.songs)
+          .insert(
+            SongsCompanion.insert(
+              id: 'vid-1',
+              filePath: '/old/clip.mp4',
+              title: 'Live Clip',
+              artist: 'Band',
+              album: 'Live',
+              durationMs: 180000,
+              isVideo: const Value(true),
+              isMissing: const Value(true),
+            ),
+          );
+
+      var requestedIncludeVideos = false;
+      final scanner = _VideoAwareFakeScanner(
+        onScan: ({required includeVideos}) {
+          requestedIncludeVideos = includeVideos;
+          return includeVideos
+              ? [
+                  deviceSong(
+                    id: 'vid-2',
+                    filePath: '/new/clip.mp4',
+                    title: 'Live Clip',
+                    artist: 'Band',
+                  ),
+                ]
+              : const [];
+        },
+      );
+
+      final songs = SongRepository(database: database, scanner: scanner);
+      await MissingFileService(
+        songRepository: songs,
+        scanner: scanner,
+      ).autoRelinkAll();
+
+      expect(requestedIncludeVideos, isTrue);
+      final row = await (database.select(
+        database.songs,
+      )..where((t) => t.id.equals('vid-1'))).getSingle();
+      expect(row.filePath, '/new/clip.mp4');
+      expect(row.isMissing, isFalse);
+    });
   });
 
   group('a moved file the scan has already re-added', () {
@@ -319,6 +419,9 @@ void main() {
         scanner: scanner,
       ).autoRelinkAll();
 
+      // One song straight away; the next scan gives it the device's new id.
+      expect(await songs.allSongs(), hasLength(1));
+      await songs.refreshFromDevice();
       await expectOneSongWithItsHistory();
     });
 
@@ -330,6 +433,8 @@ void main() {
 
       await songs.relink('old', moved.path);
 
+      expect(await songs.allSongs(), hasLength(1));
+      await songs.refreshFromDevice();
       await expectOneSongWithItsHistory();
     });
 
@@ -361,4 +466,15 @@ void main() {
       expect(await songs.allSongs(), hasLength(2));
     });
   });
+}
+
+class _VideoAwareFakeScanner extends FakeScanner {
+  _VideoAwareFakeScanner({required this.onScan});
+
+  final List<Song> Function({required bool includeVideos}) onScan;
+
+  @override
+  Future<List<Song>> scanLibrary({bool includeVideos = false}) async {
+    return onScan(includeVideos: includeVideos);
+  }
 }

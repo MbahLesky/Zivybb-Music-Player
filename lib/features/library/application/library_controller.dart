@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../data/models/library_source_filter.dart';
 import '../../../data/models/song.dart';
+import '../../../data/repositories/settings_repository.dart';
 import '../../../data/repositories/song_repository.dart';
 import '../../settings/application/settings_controller.dart';
 
@@ -33,16 +33,21 @@ class LibraryController extends Notifier<AsyncValue<void>> {
 
   Future<void> refresh() async {
     state = const AsyncValue.loading();
-    final settings = ref.read(settingsStreamProvider).value;
-    state = await AsyncValue.guard(
-      () => ref
+    state = await AsyncValue.guard(() async {
+      // Read from the repository if the settings stream has not emitted yet on
+      // the first startup frame, so `refreshFromDevice` never falls back to
+      // `includeVideos: false` / default filter and wipes cached videos or
+      // custom-folder tracks.
+      final settings =
+          ref.read(settingsStreamProvider).value ??
+          await ref.read(settingsRepositoryProvider).currentSettings();
+      await ref
           .read(songRepositoryProvider)
           .refreshFromDevice(
-            includeVideos: settings?.includeVideos ?? false,
-            filter:
-                settings?.librarySourceFilter ?? const LibrarySourceFilter(),
-          ),
-    );
+            includeVideos: settings.includeVideos,
+            filter: settings.librarySourceFilter,
+          );
+    });
   }
 }
 

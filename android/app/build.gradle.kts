@@ -15,15 +15,20 @@ val keystoreProperties = Properties().apply {
     val file = rootProject.file("key.properties")
     if (file.exists()) file.inputStream().use { load(it) }
 }
-val hasReleaseKeystore = keystoreProperties.containsKey("storeFile")
+val hasReleaseKeystore = listOf(
+    "storeFile",
+    "storePassword",
+    "keyAlias",
+    "keyPassword",
+).all { !keystoreProperties.getProperty(it).isNullOrBlank() }
 
 android {
-    namespace = "com.lespa.zivybb.zivybb"
+    namespace = "com.iamlespa.zivybb"
     compileSdk = flutter.compileSdkVersion
     // Pin to the NDK version actually installed in this SDK. It also satisfies
     // the highest requirement among plugins (jni needs >= 28.2), since NDK
     // releases are backward compatible.
-    ndkVersion = "29.0.14206865"
+    ndkVersion = "28.2.13676358"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
@@ -35,7 +40,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.lespa.zivybb.zivybb"
+        applicationId = "com.iamlespa.zivybb"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode

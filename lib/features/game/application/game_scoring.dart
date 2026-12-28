@@ -151,6 +151,9 @@ class RunScore {
 
   RunScore applyStray() => _copy(combo: 0, strays: strays + 1);
 
+  /// Awards continuous points while holding down a long tile.
+  RunScore applyHoldTick([int points = 20]) => _copy(score: score + points);
+
   RunScore _copy({
     int? score,
     int? combo,

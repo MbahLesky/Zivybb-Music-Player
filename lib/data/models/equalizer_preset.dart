@@ -14,11 +14,23 @@ class EqualizerPreset {
   });
 
   factory EqualizerPreset.fromRow(EqualizerPresetRow row) {
-    final decoded = (jsonDecode(row.bandLevelsJson) as List)
-        .cast<num>()
-        .map((gain) => gain.toDouble())
-        .toList(growable: false);
-    return EqualizerPreset(id: row.id, name: row.name, bandGains: decoded);
+    List<double> decoded;
+    try {
+      final raw = jsonDecode(row.bandLevelsJson);
+      decoded = raw is List
+          ? [
+              for (final gain in raw)
+                if (gain is num && gain.isFinite) gain.toDouble() else 0.0,
+            ]
+          : const <double>[];
+    } catch (_) {
+      decoded = const <double>[];
+    }
+    return EqualizerPreset(
+      id: row.id,
+      name: row.name,
+      bandGains: List<double>.unmodifiable(decoded),
+    );
   }
 
   final String id;

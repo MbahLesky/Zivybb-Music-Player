@@ -8,13 +8,22 @@ import '../../features/vibe_tagging/application/vibe_tagging_controller.dart';
 /// nothing when the song has no vibes, so it can sit unconditionally in a
 /// list tile.
 class VibeChips extends ConsumerWidget {
-  const VibeChips({super.key, required this.songId, this.compact = true});
+  const VibeChips({
+    super.key,
+    required this.songId,
+    this.compact = true,
+    this.padding,
+  });
 
   final String songId;
 
   /// Slimmer chips for song list tiles; `false` gives the roomier chips
   /// used on the Now Playing screen.
   final bool compact;
+
+  /// Optional outer padding applied only when the song actually has vibes,
+  /// avoiding stray whitespace on untagged rows.
+  final EdgeInsetsGeometry? padding;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -26,7 +35,7 @@ class VibeChips extends ConsumerWidget {
         ? Theme.of(context).textTheme.labelSmall
         : Theme.of(context).textTheme.labelMedium;
 
-    return Wrap(
+    final chips = Wrap(
       spacing: 4,
       runSpacing: 4,
       children: [
@@ -64,5 +73,8 @@ class VibeChips extends ConsumerWidget {
           ),
       ],
     );
+
+    if (padding == null) return chips;
+    return Padding(padding: padding!, child: chips);
   }
 }

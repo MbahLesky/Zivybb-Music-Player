@@ -820,6 +820,15 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, SongRow> {
     type: DriftSqlType.dateTime,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _lyricsMeta = const VerificationMeta('lyrics');
+  @override
+  late final GeneratedColumn<String> lyrics = GeneratedColumn<String>(
+    'lyrics',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -834,6 +843,7 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, SongRow> {
     playCount,
     lastPlayedAt,
     dateAdded,
+    lyrics,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -931,6 +941,12 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, SongRow> {
         dateAdded.isAcceptableOrUnknown(data['date_added']!, _dateAddedMeta),
       );
     }
+    if (data.containsKey('lyrics')) {
+      context.handle(
+        _lyricsMeta,
+        lyrics.isAcceptableOrUnknown(data['lyrics']!, _lyricsMeta),
+      );
+    }
     return context;
   }
 
@@ -988,6 +1004,10 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, SongRow> {
         DriftSqlType.dateTime,
         data['${effectivePrefix}date_added'],
       ),
+      lyrics: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}lyrics'],
+      ),
     );
   }
 
@@ -1022,6 +1042,10 @@ class SongRow extends DataClass implements Insertable<SongRow> {
   /// column existed carry null until the next refresh, and MediaStore itself
   /// leaves the column empty on some devices.
   final DateTime? dateAdded;
+
+  /// Custom or synchronized `.lrc` lyrics stored for this track in Zivybb's
+  /// cache. Falls back to a sidecar `.lrc`/`.txt` file when null.
+  final String? lyrics;
   const SongRow({
     required this.id,
     required this.filePath,
@@ -1035,6 +1059,7 @@ class SongRow extends DataClass implements Insertable<SongRow> {
     required this.playCount,
     this.lastPlayedAt,
     this.dateAdded,
+    this.lyrics,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1054,6 +1079,9 @@ class SongRow extends DataClass implements Insertable<SongRow> {
     }
     if (!nullToAbsent || dateAdded != null) {
       map['date_added'] = Variable<DateTime>(dateAdded);
+    }
+    if (!nullToAbsent || lyrics != null) {
+      map['lyrics'] = Variable<String>(lyrics);
     }
     return map;
   }
@@ -1076,6 +1104,9 @@ class SongRow extends DataClass implements Insertable<SongRow> {
       dateAdded: dateAdded == null && nullToAbsent
           ? const Value.absent()
           : Value(dateAdded),
+      lyrics: lyrics == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lyrics),
     );
   }
 
@@ -1097,6 +1128,7 @@ class SongRow extends DataClass implements Insertable<SongRow> {
       playCount: serializer.fromJson<int>(json['playCount']),
       lastPlayedAt: serializer.fromJson<DateTime?>(json['lastPlayedAt']),
       dateAdded: serializer.fromJson<DateTime?>(json['dateAdded']),
+      lyrics: serializer.fromJson<String?>(json['lyrics']),
     );
   }
   @override
@@ -1115,6 +1147,7 @@ class SongRow extends DataClass implements Insertable<SongRow> {
       'playCount': serializer.toJson<int>(playCount),
       'lastPlayedAt': serializer.toJson<DateTime?>(lastPlayedAt),
       'dateAdded': serializer.toJson<DateTime?>(dateAdded),
+      'lyrics': serializer.toJson<String?>(lyrics),
     };
   }
 
@@ -1131,6 +1164,7 @@ class SongRow extends DataClass implements Insertable<SongRow> {
     int? playCount,
     Value<DateTime?> lastPlayedAt = const Value.absent(),
     Value<DateTime?> dateAdded = const Value.absent(),
+    Value<String?> lyrics = const Value.absent(),
   }) => SongRow(
     id: id ?? this.id,
     filePath: filePath ?? this.filePath,
@@ -1144,6 +1178,7 @@ class SongRow extends DataClass implements Insertable<SongRow> {
     playCount: playCount ?? this.playCount,
     lastPlayedAt: lastPlayedAt.present ? lastPlayedAt.value : this.lastPlayedAt,
     dateAdded: dateAdded.present ? dateAdded.value : this.dateAdded,
+    lyrics: lyrics.present ? lyrics.value : this.lyrics,
   );
   SongRow copyWithCompanion(SongsCompanion data) {
     return SongRow(
@@ -1163,6 +1198,7 @@ class SongRow extends DataClass implements Insertable<SongRow> {
           ? data.lastPlayedAt.value
           : this.lastPlayedAt,
       dateAdded: data.dateAdded.present ? data.dateAdded.value : this.dateAdded,
+      lyrics: data.lyrics.present ? data.lyrics.value : this.lyrics,
     );
   }
 
@@ -1180,7 +1216,8 @@ class SongRow extends DataClass implements Insertable<SongRow> {
           ..write('isMissing: $isMissing, ')
           ..write('playCount: $playCount, ')
           ..write('lastPlayedAt: $lastPlayedAt, ')
-          ..write('dateAdded: $dateAdded')
+          ..write('dateAdded: $dateAdded, ')
+          ..write('lyrics: $lyrics')
           ..write(')'))
         .toString();
   }
@@ -1199,6 +1236,7 @@ class SongRow extends DataClass implements Insertable<SongRow> {
     playCount,
     lastPlayedAt,
     dateAdded,
+    lyrics,
   );
   @override
   bool operator ==(Object other) =>
@@ -1215,7 +1253,8 @@ class SongRow extends DataClass implements Insertable<SongRow> {
           other.isMissing == this.isMissing &&
           other.playCount == this.playCount &&
           other.lastPlayedAt == this.lastPlayedAt &&
-          other.dateAdded == this.dateAdded);
+          other.dateAdded == this.dateAdded &&
+          other.lyrics == this.lyrics);
 }
 
 class SongsCompanion extends UpdateCompanion<SongRow> {
@@ -1231,6 +1270,7 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
   final Value<int> playCount;
   final Value<DateTime?> lastPlayedAt;
   final Value<DateTime?> dateAdded;
+  final Value<String?> lyrics;
   final Value<int> rowid;
   const SongsCompanion({
     this.id = const Value.absent(),
@@ -1245,6 +1285,7 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
     this.playCount = const Value.absent(),
     this.lastPlayedAt = const Value.absent(),
     this.dateAdded = const Value.absent(),
+    this.lyrics = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   SongsCompanion.insert({
@@ -1260,6 +1301,7 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
     this.playCount = const Value.absent(),
     this.lastPlayedAt = const Value.absent(),
     this.dateAdded = const Value.absent(),
+    this.lyrics = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        filePath = Value(filePath),
@@ -1280,6 +1322,7 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
     Expression<int>? playCount,
     Expression<DateTime>? lastPlayedAt,
     Expression<DateTime>? dateAdded,
+    Expression<String>? lyrics,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1295,6 +1338,7 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
       if (playCount != null) 'play_count': playCount,
       if (lastPlayedAt != null) 'last_played_at': lastPlayedAt,
       if (dateAdded != null) 'date_added': dateAdded,
+      if (lyrics != null) 'lyrics': lyrics,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1312,6 +1356,7 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
     Value<int>? playCount,
     Value<DateTime?>? lastPlayedAt,
     Value<DateTime?>? dateAdded,
+    Value<String?>? lyrics,
     Value<int>? rowid,
   }) {
     return SongsCompanion(
@@ -1327,6 +1372,7 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
       playCount: playCount ?? this.playCount,
       lastPlayedAt: lastPlayedAt ?? this.lastPlayedAt,
       dateAdded: dateAdded ?? this.dateAdded,
+      lyrics: lyrics ?? this.lyrics,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1370,6 +1416,9 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
     if (dateAdded.present) {
       map['date_added'] = Variable<DateTime>(dateAdded.value);
     }
+    if (lyrics.present) {
+      map['lyrics'] = Variable<String>(lyrics.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1391,6 +1440,7 @@ class SongsCompanion extends UpdateCompanion<SongRow> {
           ..write('playCount: $playCount, ')
           ..write('lastPlayedAt: $lastPlayedAt, ')
           ..write('dateAdded: $dateAdded, ')
+          ..write('lyrics: $lyrics, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -3290,6 +3340,45 @@ class $SettingsTable extends Settings
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _themeStyleNameMeta = const VerificationMeta(
+    'themeStyleName',
+  );
+  @override
+  late final GeneratedColumn<String> themeStyleName = GeneratedColumn<String>(
+    'theme_style_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('aurora'),
+  );
+  static const VerificationMeta _rhythmDifficultyMeta = const VerificationMeta(
+    'rhythmDifficulty',
+  );
+  @override
+  late final GeneratedColumn<String> rhythmDifficulty = GeneratedColumn<String>(
+    'rhythm_difficulty',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('medium'),
+  );
+  static const VerificationMeta _rhythmFullScreenMeta = const VerificationMeta(
+    'rhythmFullScreen',
+  );
+  @override
+  late final GeneratedColumn<bool> rhythmFullScreen = GeneratedColumn<bool>(
+    'rhythm_full_screen',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("rhythm_full_screen" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -3318,6 +3407,9 @@ class $SettingsTable extends Settings
     minimumTrackSeconds,
     libraryFolderOverridesJson,
     compactNowPlaying,
+    themeStyleName,
+    rhythmDifficulty,
+    rhythmFullScreen,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -3561,6 +3653,33 @@ class $SettingsTable extends Settings
         ),
       );
     }
+    if (data.containsKey('theme_style_name')) {
+      context.handle(
+        _themeStyleNameMeta,
+        themeStyleName.isAcceptableOrUnknown(
+          data['theme_style_name']!,
+          _themeStyleNameMeta,
+        ),
+      );
+    }
+    if (data.containsKey('rhythm_difficulty')) {
+      context.handle(
+        _rhythmDifficultyMeta,
+        rhythmDifficulty.isAcceptableOrUnknown(
+          data['rhythm_difficulty']!,
+          _rhythmDifficultyMeta,
+        ),
+      );
+    }
+    if (data.containsKey('rhythm_full_screen')) {
+      context.handle(
+        _rhythmFullScreenMeta,
+        rhythmFullScreen.isAcceptableOrUnknown(
+          data['rhythm_full_screen']!,
+          _rhythmFullScreenMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -3674,6 +3793,18 @@ class $SettingsTable extends Settings
         DriftSqlType.bool,
         data['${effectivePrefix}compact_now_playing'],
       )!,
+      themeStyleName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}theme_style_name'],
+      )!,
+      rhythmDifficulty: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}rhythm_difficulty'],
+      )!,
+      rhythmFullScreen: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}rhythm_full_screen'],
+      )!,
     );
   }
 
@@ -3742,6 +3873,16 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
   /// Show the stripped-back Now Playing layout — artwork, title, and the
   /// three transport buttons.
   final bool compactNowPlaying;
+
+  /// The active visual theme family — an `AppThemeStyle` enum name.
+  final String themeStyleName;
+
+  /// The active Rhythm Mode difficulty — a `RhythmDifficulty` enum name.
+  final String rhythmDifficulty;
+
+  /// Rhythm Mode board fills the whole screen instead of sharing it with the
+  /// artwork panel.
+  final bool rhythmFullScreen;
   const SettingsRow({
     required this.id,
     required this.adaptiveDarkModeEnabled,
@@ -3769,6 +3910,9 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
     required this.minimumTrackSeconds,
     required this.libraryFolderOverridesJson,
     required this.compactNowPlaying,
+    required this.themeStyleName,
+    required this.rhythmDifficulty,
+    required this.rhythmFullScreen,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -3819,6 +3963,9 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
       libraryFolderOverridesJson,
     );
     map['compact_now_playing'] = Variable<bool>(compactNowPlaying);
+    map['theme_style_name'] = Variable<String>(themeStyleName);
+    map['rhythm_difficulty'] = Variable<String>(rhythmDifficulty);
+    map['rhythm_full_screen'] = Variable<bool>(rhythmFullScreen);
     return map;
   }
 
@@ -3854,6 +4001,9 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
       minimumTrackSeconds: Value(minimumTrackSeconds),
       libraryFolderOverridesJson: Value(libraryFolderOverridesJson),
       compactNowPlaying: Value(compactNowPlaying),
+      themeStyleName: Value(themeStyleName),
+      rhythmDifficulty: Value(rhythmDifficulty),
+      rhythmFullScreen: Value(rhythmFullScreen),
     );
   }
 
@@ -3923,6 +4073,9 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
         json['libraryFolderOverridesJson'],
       ),
       compactNowPlaying: serializer.fromJson<bool>(json['compactNowPlaying']),
+      themeStyleName: serializer.fromJson<String>(json['themeStyleName']),
+      rhythmDifficulty: serializer.fromJson<String>(json['rhythmDifficulty']),
+      rhythmFullScreen: serializer.fromJson<bool>(json['rhythmFullScreen']),
     );
   }
   @override
@@ -3973,6 +4126,9 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
         libraryFolderOverridesJson,
       ),
       'compactNowPlaying': serializer.toJson<bool>(compactNowPlaying),
+      'themeStyleName': serializer.toJson<String>(themeStyleName),
+      'rhythmDifficulty': serializer.toJson<String>(rhythmDifficulty),
+      'rhythmFullScreen': serializer.toJson<bool>(rhythmFullScreen),
     };
   }
 
@@ -4003,6 +4159,9 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
     int? minimumTrackSeconds,
     String? libraryFolderOverridesJson,
     bool? compactNowPlaying,
+    String? themeStyleName,
+    String? rhythmDifficulty,
+    bool? rhythmFullScreen,
   }) => SettingsRow(
     id: id ?? this.id,
     adaptiveDarkModeEnabled:
@@ -4042,6 +4201,9 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
     libraryFolderOverridesJson:
         libraryFolderOverridesJson ?? this.libraryFolderOverridesJson,
     compactNowPlaying: compactNowPlaying ?? this.compactNowPlaying,
+    themeStyleName: themeStyleName ?? this.themeStyleName,
+    rhythmDifficulty: rhythmDifficulty ?? this.rhythmDifficulty,
+    rhythmFullScreen: rhythmFullScreen ?? this.rhythmFullScreen,
   );
   SettingsRow copyWithCompanion(SettingsCompanion data) {
     return SettingsRow(
@@ -4121,6 +4283,15 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
       compactNowPlaying: data.compactNowPlaying.present
           ? data.compactNowPlaying.value
           : this.compactNowPlaying,
+      themeStyleName: data.themeStyleName.present
+          ? data.themeStyleName.value
+          : this.themeStyleName,
+      rhythmDifficulty: data.rhythmDifficulty.present
+          ? data.rhythmDifficulty.value
+          : this.rhythmDifficulty,
+      rhythmFullScreen: data.rhythmFullScreen.present
+          ? data.rhythmFullScreen.value
+          : this.rhythmFullScreen,
     );
   }
 
@@ -4152,7 +4323,10 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
           ..write('autoExcludeNonMusicFolders: $autoExcludeNonMusicFolders, ')
           ..write('minimumTrackSeconds: $minimumTrackSeconds, ')
           ..write('libraryFolderOverridesJson: $libraryFolderOverridesJson, ')
-          ..write('compactNowPlaying: $compactNowPlaying')
+          ..write('compactNowPlaying: $compactNowPlaying, ')
+          ..write('themeStyleName: $themeStyleName, ')
+          ..write('rhythmDifficulty: $rhythmDifficulty, ')
+          ..write('rhythmFullScreen: $rhythmFullScreen')
           ..write(')'))
         .toString();
   }
@@ -4185,6 +4359,9 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
     minimumTrackSeconds,
     libraryFolderOverridesJson,
     compactNowPlaying,
+    themeStyleName,
+    rhythmDifficulty,
+    rhythmFullScreen,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -4216,7 +4393,10 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
           other.autoExcludeNonMusicFolders == this.autoExcludeNonMusicFolders &&
           other.minimumTrackSeconds == this.minimumTrackSeconds &&
           other.libraryFolderOverridesJson == this.libraryFolderOverridesJson &&
-          other.compactNowPlaying == this.compactNowPlaying);
+          other.compactNowPlaying == this.compactNowPlaying &&
+          other.themeStyleName == this.themeStyleName &&
+          other.rhythmDifficulty == this.rhythmDifficulty &&
+          other.rhythmFullScreen == this.rhythmFullScreen);
 }
 
 class SettingsCompanion extends UpdateCompanion<SettingsRow> {
@@ -4246,6 +4426,9 @@ class SettingsCompanion extends UpdateCompanion<SettingsRow> {
   final Value<int> minimumTrackSeconds;
   final Value<String> libraryFolderOverridesJson;
   final Value<bool> compactNowPlaying;
+  final Value<String> themeStyleName;
+  final Value<String> rhythmDifficulty;
+  final Value<bool> rhythmFullScreen;
   final Value<int> rowid;
   const SettingsCompanion({
     this.id = const Value.absent(),
@@ -4274,6 +4457,9 @@ class SettingsCompanion extends UpdateCompanion<SettingsRow> {
     this.minimumTrackSeconds = const Value.absent(),
     this.libraryFolderOverridesJson = const Value.absent(),
     this.compactNowPlaying = const Value.absent(),
+    this.themeStyleName = const Value.absent(),
+    this.rhythmDifficulty = const Value.absent(),
+    this.rhythmFullScreen = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   SettingsCompanion.insert({
@@ -4303,6 +4489,9 @@ class SettingsCompanion extends UpdateCompanion<SettingsRow> {
     this.minimumTrackSeconds = const Value.absent(),
     this.libraryFolderOverridesJson = const Value.absent(),
     this.compactNowPlaying = const Value.absent(),
+    this.themeStyleName = const Value.absent(),
+    this.rhythmDifficulty = const Value.absent(),
+    this.rhythmFullScreen = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id);
   static Insertable<SettingsRow> custom({
@@ -4332,6 +4521,9 @@ class SettingsCompanion extends UpdateCompanion<SettingsRow> {
     Expression<int>? minimumTrackSeconds,
     Expression<String>? libraryFolderOverridesJson,
     Expression<bool>? compactNowPlaying,
+    Expression<String>? themeStyleName,
+    Expression<String>? rhythmDifficulty,
+    Expression<bool>? rhythmFullScreen,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -4378,6 +4570,9 @@ class SettingsCompanion extends UpdateCompanion<SettingsRow> {
       if (libraryFolderOverridesJson != null)
         'library_folder_overrides_json': libraryFolderOverridesJson,
       if (compactNowPlaying != null) 'compact_now_playing': compactNowPlaying,
+      if (themeStyleName != null) 'theme_style_name': themeStyleName,
+      if (rhythmDifficulty != null) 'rhythm_difficulty': rhythmDifficulty,
+      if (rhythmFullScreen != null) 'rhythm_full_screen': rhythmFullScreen,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -4409,6 +4604,9 @@ class SettingsCompanion extends UpdateCompanion<SettingsRow> {
     Value<int>? minimumTrackSeconds,
     Value<String>? libraryFolderOverridesJson,
     Value<bool>? compactNowPlaying,
+    Value<String>? themeStyleName,
+    Value<String>? rhythmDifficulty,
+    Value<bool>? rhythmFullScreen,
     Value<int>? rowid,
   }) {
     return SettingsCompanion(
@@ -4449,6 +4647,9 @@ class SettingsCompanion extends UpdateCompanion<SettingsRow> {
       libraryFolderOverridesJson:
           libraryFolderOverridesJson ?? this.libraryFolderOverridesJson,
       compactNowPlaying: compactNowPlaying ?? this.compactNowPlaying,
+      themeStyleName: themeStyleName ?? this.themeStyleName,
+      rhythmDifficulty: rhythmDifficulty ?? this.rhythmDifficulty,
+      rhythmFullScreen: rhythmFullScreen ?? this.rhythmFullScreen,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -4558,6 +4759,15 @@ class SettingsCompanion extends UpdateCompanion<SettingsRow> {
     if (compactNowPlaying.present) {
       map['compact_now_playing'] = Variable<bool>(compactNowPlaying.value);
     }
+    if (themeStyleName.present) {
+      map['theme_style_name'] = Variable<String>(themeStyleName.value);
+    }
+    if (rhythmDifficulty.present) {
+      map['rhythm_difficulty'] = Variable<String>(rhythmDifficulty.value);
+    }
+    if (rhythmFullScreen.present) {
+      map['rhythm_full_screen'] = Variable<bool>(rhythmFullScreen.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -4593,6 +4803,9 @@ class SettingsCompanion extends UpdateCompanion<SettingsRow> {
           ..write('minimumTrackSeconds: $minimumTrackSeconds, ')
           ..write('libraryFolderOverridesJson: $libraryFolderOverridesJson, ')
           ..write('compactNowPlaying: $compactNowPlaying, ')
+          ..write('themeStyleName: $themeStyleName, ')
+          ..write('rhythmDifficulty: $rhythmDifficulty, ')
+          ..write('rhythmFullScreen: $rhythmFullScreen, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -5827,6 +6040,7 @@ typedef $$SongsTableCreateCompanionBuilder =
       Value<int> playCount,
       Value<DateTime?> lastPlayedAt,
       Value<DateTime?> dateAdded,
+      Value<String?> lyrics,
       Value<int> rowid,
     });
 typedef $$SongsTableUpdateCompanionBuilder =
@@ -5843,6 +6057,7 @@ typedef $$SongsTableUpdateCompanionBuilder =
       Value<int> playCount,
       Value<DateTime?> lastPlayedAt,
       Value<DateTime?> dateAdded,
+      Value<String?> lyrics,
       Value<int> rowid,
     });
 
@@ -5911,6 +6126,11 @@ class $$SongsTableFilterComposer extends Composer<_$AppDatabase, $SongsTable> {
 
   ColumnFilters<DateTime> get dateAdded => $composableBuilder(
     column: $table.dateAdded,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get lyrics => $composableBuilder(
+    column: $table.lyrics,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -5983,6 +6203,11 @@ class $$SongsTableOrderingComposer
     column: $table.dateAdded,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get lyrics => $composableBuilder(
+    column: $table.lyrics,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$SongsTableAnnotationComposer
@@ -6033,6 +6258,9 @@ class $$SongsTableAnnotationComposer
 
   GeneratedColumn<DateTime> get dateAdded =>
       $composableBuilder(column: $table.dateAdded, builder: (column) => column);
+
+  GeneratedColumn<String> get lyrics =>
+      $composableBuilder(column: $table.lyrics, builder: (column) => column);
 }
 
 class $$SongsTableTableManager
@@ -6075,6 +6303,7 @@ class $$SongsTableTableManager
                 Value<int> playCount = const Value.absent(),
                 Value<DateTime?> lastPlayedAt = const Value.absent(),
                 Value<DateTime?> dateAdded = const Value.absent(),
+                Value<String?> lyrics = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SongsCompanion(
                 id: id,
@@ -6089,6 +6318,7 @@ class $$SongsTableTableManager
                 playCount: playCount,
                 lastPlayedAt: lastPlayedAt,
                 dateAdded: dateAdded,
+                lyrics: lyrics,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -6105,6 +6335,7 @@ class $$SongsTableTableManager
                 Value<int> playCount = const Value.absent(),
                 Value<DateTime?> lastPlayedAt = const Value.absent(),
                 Value<DateTime?> dateAdded = const Value.absent(),
+                Value<String?> lyrics = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SongsCompanion.insert(
                 id: id,
@@ -6119,6 +6350,7 @@ class $$SongsTableTableManager
                 playCount: playCount,
                 lastPlayedAt: lastPlayedAt,
                 dateAdded: dateAdded,
+                lyrics: lyrics,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -7077,6 +7309,9 @@ typedef $$SettingsTableCreateCompanionBuilder =
       Value<int> minimumTrackSeconds,
       Value<String> libraryFolderOverridesJson,
       Value<bool> compactNowPlaying,
+      Value<String> themeStyleName,
+      Value<String> rhythmDifficulty,
+      Value<bool> rhythmFullScreen,
       Value<int> rowid,
     });
 typedef $$SettingsTableUpdateCompanionBuilder =
@@ -7107,6 +7342,9 @@ typedef $$SettingsTableUpdateCompanionBuilder =
       Value<int> minimumTrackSeconds,
       Value<String> libraryFolderOverridesJson,
       Value<bool> compactNowPlaying,
+      Value<String> themeStyleName,
+      Value<String> rhythmDifficulty,
+      Value<bool> rhythmFullScreen,
       Value<int> rowid,
     });
 
@@ -7246,6 +7484,21 @@ class $$SettingsTableFilterComposer
 
   ColumnFilters<bool> get compactNowPlaying => $composableBuilder(
     column: $table.compactNowPlaying,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get themeStyleName => $composableBuilder(
+    column: $table.themeStyleName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get rhythmDifficulty => $composableBuilder(
+    column: $table.rhythmDifficulty,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get rhythmFullScreen => $composableBuilder(
+    column: $table.rhythmFullScreen,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -7388,6 +7641,21 @@ class $$SettingsTableOrderingComposer
     column: $table.compactNowPlaying,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get themeStyleName => $composableBuilder(
+    column: $table.themeStyleName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get rhythmDifficulty => $composableBuilder(
+    column: $table.rhythmDifficulty,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get rhythmFullScreen => $composableBuilder(
+    column: $table.rhythmFullScreen,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$SettingsTableAnnotationComposer
@@ -7526,6 +7794,21 @@ class $$SettingsTableAnnotationComposer
     column: $table.compactNowPlaying,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get themeStyleName => $composableBuilder(
+    column: $table.themeStyleName,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get rhythmDifficulty => $composableBuilder(
+    column: $table.rhythmDifficulty,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get rhythmFullScreen => $composableBuilder(
+    column: $table.rhythmFullScreen,
+    builder: (column) => column,
+  );
 }
 
 class $$SettingsTableTableManager
@@ -7585,6 +7868,9 @@ class $$SettingsTableTableManager
                 Value<int> minimumTrackSeconds = const Value.absent(),
                 Value<String> libraryFolderOverridesJson = const Value.absent(),
                 Value<bool> compactNowPlaying = const Value.absent(),
+                Value<String> themeStyleName = const Value.absent(),
+                Value<String> rhythmDifficulty = const Value.absent(),
+                Value<bool> rhythmFullScreen = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SettingsCompanion(
                 id: id,
@@ -7613,6 +7899,9 @@ class $$SettingsTableTableManager
                 minimumTrackSeconds: minimumTrackSeconds,
                 libraryFolderOverridesJson: libraryFolderOverridesJson,
                 compactNowPlaying: compactNowPlaying,
+                themeStyleName: themeStyleName,
+                rhythmDifficulty: rhythmDifficulty,
+                rhythmFullScreen: rhythmFullScreen,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -7643,6 +7932,9 @@ class $$SettingsTableTableManager
                 Value<int> minimumTrackSeconds = const Value.absent(),
                 Value<String> libraryFolderOverridesJson = const Value.absent(),
                 Value<bool> compactNowPlaying = const Value.absent(),
+                Value<String> themeStyleName = const Value.absent(),
+                Value<String> rhythmDifficulty = const Value.absent(),
+                Value<bool> rhythmFullScreen = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SettingsCompanion.insert(
                 id: id,
@@ -7671,6 +7963,9 @@ class $$SettingsTableTableManager
                 minimumTrackSeconds: minimumTrackSeconds,
                 libraryFolderOverridesJson: libraryFolderOverridesJson,
                 compactNowPlaying: compactNowPlaying,
+                themeStyleName: themeStyleName,
+                rhythmDifficulty: rhythmDifficulty,
+                rhythmFullScreen: rhythmFullScreen,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

@@ -14,6 +14,7 @@ class GlassCard extends StatelessWidget {
     this.color,
     this.borderColor,
     this.shadowColor,
+    this.enableBlur = false,
   });
 
   final Widget child;
@@ -23,6 +24,14 @@ class GlassCard extends StatelessWidget {
   final Color? color;
   final Color? borderColor;
   final Color? shadowColor;
+
+  /// Whether to apply a live [BackdropFilter] blur behind the card.
+  ///
+  /// Defaults to `false` because cards in scrollable lists sit over a smooth
+  /// surface gradient where a Gaussian blur pass is visually indistinguishable
+  /// yet forces expensive offscreen GPU rasterization (especially alongside
+  /// a 60fps visualizer).
+  final bool enableBlur;
 
   @override
   Widget build(BuildContext context) {
@@ -41,6 +50,14 @@ class GlassCard extends StatelessWidget {
         shadowColor ?? palette?.shadowColor ?? theme.colorScheme.shadow;
     final blurSigma = palette?.blurSigma ?? 18.0;
 
+    final content = Material(
+      color: Colors.transparent,
+      child: Padding(
+        padding: padding ?? const EdgeInsets.all(16),
+        child: child,
+      ),
+    );
+
     return Container(
       margin: margin,
       decoration: BoxDecoration(
@@ -57,16 +74,12 @@ class GlassCard extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(radius),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
-          child: Material(
-            color: Colors.transparent,
-            child: Padding(
-              padding: padding ?? const EdgeInsets.all(16),
-              child: child,
-            ),
-          ),
-        ),
+        child: enableBlur && blurSigma > 0
+            ? BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
+                child: content,
+              )
+            : content,
       ),
     );
   }

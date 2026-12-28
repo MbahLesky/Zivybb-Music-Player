@@ -55,17 +55,22 @@ class BeatEvent {
 class BeatDetectorConfig {
   const BeatDetectorConfig({
     this.laneBandEdges = defaultLaneEdges,
-    this.thresholdMultiplier = 2.0,
-    this.minimumFlux = 0.012,
+    this.thresholdMultiplier = 1.8,
+    this.minimumFlux = 0.038,
+    this.minimumEnergy = 0.12,
     this.fluxWindow = 40,
-    this.laneRefractory = const Duration(milliseconds: 150),
-    this.globalRefractory = const Duration(milliseconds: 70),
-    this.minSustain = const Duration(milliseconds: 90),
-    this.maxSustain = const Duration(milliseconds: 500),
+    this.laneRefractory = const Duration(milliseconds: 260),
+    this.globalRefractory = const Duration(milliseconds: 165),
+    this.minSustain = const Duration(milliseconds: 65),
+    this.maxSustain = const Duration(milliseconds: 1400),
     this.sustainDropRatio = 0.55,
     this.maxLanesPerFrame = 2,
     this.resyncJump = const Duration(seconds: 1),
     this.tuning = const VisualizerTuning(),
+    this.laneGateWeights = defaultLaneGateWeights,
+    this.relativeEnergyFloor = 0.4,
+    this.songLoudnessFloor = 0.32,
+    this.peakFallPerSecond = 0.035,
   });
 
   /// Half-open `[start, end)` band ranges per lane over the 32 log-spaced
@@ -74,9 +79,18 @@ class BeatDetectorConfig {
   /// track the kick rather than everything at once.
   static const defaultLaneEdges = [0, 6, 14, 23, 32];
 
+  /// Scales the absolute energy/flux gates per lane. Music is bass-heavy, so
+  /// the upper lanes naturally sit lower; one shared absolute gate let the
+  /// bass lane win nearly every onset, piling the tiles up on the left.
+  static const defaultLaneGateWeights = [1.0, 0.8, 0.65, 0.5];
+
   final List<int> laneBandEdges;
   final double thresholdMultiplier;
   final double minimumFlux;
+
+  /// Minimum average band level a lane must reach before an onset can open, so
+  /// silent intros and quiet ambient passages do not trigger beat tiles.
+  final double minimumEnergy;
   final int fluxWindow;
   final Duration laneRefractory;
   final Duration globalRefractory;
@@ -86,25 +100,57 @@ class BeatDetectorConfig {
   final int maxLanesPerFrame;
   final Duration resyncJump;
   final VisualizerTuning tuning;
+  final List<double> laneGateWeights;
+
+  /// A lane must reach this fraction of its own recent peak to fire. Keeps a
+  /// song's quiet outro — still audible, but far below the song itself — from
+  /// spawning tiles.
+  final double relativeEnergyFloor;
+
+  /// The whole frame must reach this fraction of the song's recent overall
+  /// loudness for anything to fire, so a fade-out stops the board as a whole.
+  final double songLoudnessFloor;
+
+  /// How fast the remembered peaks decay, in level per second.
+  final double peakFallPerSecond;
+
+  double gateWeight(int lane) =>
+      lane < laneGateWeights.length ? laneGateWeights[lane] : 1.0;
 
   int get laneCount => laneBandEdges.length - 1;
 
-  /// Reads the gameplay knobs out of the user's visualizer tuning.
+  /// Reads the gameplay knobs out of the user's visualizer tuning and
+  /// selected [difficulty].
   ///
   /// Sensitivity lowers the bar an onset has to clear, so a more sensitive
   /// visualizer gives a busier board. Responsiveness shortens the refractory
   /// and the memory window, so a twitchy visualizer gives a twitchier game.
   /// Contrast and floor are not used here — they shape [BeatEvent.level],
   /// which is appearance only.
-  factory BeatDetectorConfig.from(VisualizerTuning tuning) {
+  factory BeatDetectorConfig.from(
+    VisualizerTuning tuning, {
+    RhythmDifficulty difficulty = RhythmDifficulty.medium,
+  }) {
     final safe = tuning.clamped();
     final responsiveness = safe.responsiveness;
+    final baseRefractoryMs = difficulty.laneRefractory.inMilliseconds;
+    final minRefractoryMs = (baseRefractoryMs * 0.72).round();
+    final maxRefractoryMs = (baseRefractoryMs * 1.28).round();
     return BeatDetectorConfig(
-      thresholdMultiplier: (2.0 / safe.sensitivity).clamp(0.9, 3.2),
+      thresholdMultiplier: (difficulty.thresholdMultiplier / safe.sensitivity)
+          .clamp(0.9, 3.4),
+      minimumFlux: difficulty.minimumFlux,
+      minimumEnergy: difficulty.minimumEnergy,
       fluxWindow: _lerpInt(61, 25, responsiveness),
       laneRefractory: Duration(
-        milliseconds: _lerpInt(200, 110, responsiveness),
+        milliseconds: _lerpInt(
+          maxRefractoryMs,
+          minRefractoryMs,
+          responsiveness,
+        ),
       ),
+      globalRefractory: difficulty.globalRefractory,
+      maxLanesPerFrame: difficulty.maxLanesPerFrame,
       tuning: safe,
     );
   }
@@ -174,11 +220,46 @@ class BeatDetector {
     final previous = _previousBands;
     _previousBands = bands;
     _previousPosition = frame.position;
+    _updatePeaks(
+      bands,
+      previousPosition == null
+          ? Duration.zero
+          : frame.position - previousPosition,
+    );
     if (previous == null) return const [];
 
     final finished = _closeSustains(bands, frame.position);
     _openOnsets(bands, previous, frame.position);
     return finished;
+  }
+
+  /// Song-wide loudness memory, decaying slowly. See [_updatePeaks].
+  double _songLoudnessPeak = 0;
+
+  /// Tracks each lane's recent peak and the frame loudness's recent peak:
+  /// instantly up, slowly down. These are what let the detector tell "the
+  /// quiet part of a loud song" from "a quiet song".
+  void _updatePeaks(List<double> bands, Duration elapsed) {
+    final fall =
+        _config.peakFallPerSecond * (elapsed.inMicroseconds / 1e6).clamp(0, 1);
+    for (var lane = 0; lane < _lanes.length; lane++) {
+      final level = _laneEnergy(bands, lane);
+      final state = _lanes[lane];
+      state.energyPeak = math.max(level, state.energyPeak - fall);
+    }
+    _songLoudnessPeak = math.max(
+      _frameLoudness(bands),
+      _songLoudnessPeak - fall,
+    );
+  }
+
+  double _frameLoudness(List<double> bands) {
+    if (bands.isEmpty) return 0;
+    var total = 0.0;
+    for (final band in bands) {
+      total += band;
+    }
+    return total / bands.length;
   }
 
   /// Closes any onset whose energy has decayed or which has hit the cap, and
@@ -197,22 +278,35 @@ class BeatDetector {
       if (!decayed && held < _config.maxSustain) continue;
 
       _lanes[lane].open = null;
+      final weightedPeak = (open.peakLevel / _config.gateWeight(lane)).clamp(
+        0.0,
+        1.0,
+      );
+      final energyScale = 0.45 + 0.55 * weightedPeak;
+      final scaledHeld = Duration(
+        microseconds: (held.inMicroseconds * energyScale).round(),
+      );
       events.add(
         BeatEvent(
           lane: lane,
           position: open.startedAt,
-          sustain: held < _config.minSustain
+          sustain: scaledHeld < _config.minSustain
               ? _config.minSustain
-              : (held > _config.maxSustain ? _config.maxSustain : held),
-          strength: open.strength,
-          level: open.shapedLevel,
+              : (scaledHeld > _config.maxSustain
+                    ? _config.maxSustain
+                    : scaledHeld),
+          strength: (open.strength * (0.5 + 0.5 * open.peakLevel)).clamp(
+            0.0,
+            1.0,
+          ),
+          level: shapeLevel(open.peakLevel, _config.tuning),
         ),
       );
     }
     return events;
   }
 
-  /// Opens onsets on lanes whose flux clears the adaptive threshold.
+  /// Opens onsets on lanes whose flux and energy clear the adaptive threshold.
   void _openOnsets(
     List<double> bands,
     List<double> previous,
@@ -220,39 +314,77 @@ class BeatDetector {
   ) {
     final candidates = <_Candidate>[];
 
+    // A fade-out or a near-silent outro: the music is still audible, but far
+    // quieter than the song has been. Nothing fires, so the board winds down
+    // with the song instead of spawning tiles from the last whispers.
+    final songQuiet =
+        _songLoudnessPeak > 0 &&
+        _frameLoudness(bands) < _songLoudnessPeak * _config.songLoudnessFloor;
+
     for (var lane = 0; lane < _lanes.length; lane++) {
       final state = _lanes[lane];
+      final weight = _config.gateWeight(lane);
+      final level = _laneEnergy(bands, lane);
       final flux = _laneFlux(bands, previous, lane);
       final threshold = math.max(
-        _config.minimumFlux,
+        _config.minimumFlux * weight,
         state.medianFlux() * _config.thresholdMultiplier,
       );
       state.pushFlux(flux, _config.fluxWindow);
 
+      if (songQuiet) continue;
       if (state.open != null) continue;
+      if (level < _config.minimumEnergy) continue;
+      if (level < state.energyPeak * _config.relativeEnergyFloor) continue;
       if (flux <= threshold) continue;
 
+      // Low-energy beats wait longer before firing again, so quiet/low-beat
+      // tracks naturally produce fewer tiles than loud, driving tracks. Judged
+      // against the lane's own weight so the treble isn't throttled just for
+      // being the treble.
+      final weightedLevel = (level / weight).clamp(0.0, 1.0);
+      final quietCooldownScale =
+          1.0 + (0.50 - weightedLevel).clamp(0.0, 0.38) * 1.6;
+      final effectiveLaneRefractory = Duration(
+        microseconds:
+            (_config.laneRefractory.inMicroseconds * quietCooldownScale)
+                .round(),
+      );
       final lastOnset = state.lastOnsetAt;
-      if (lastOnset != null && position - lastOnset < _config.laneRefractory) {
+      if (lastOnset != null && position - lastOnset < effectiveLaneRefractory) {
         continue;
       }
-      candidates.add(_Candidate(lane, flux - threshold, flux / threshold));
+      candidates.add(
+        _Candidate(lane, flux - threshold, flux / threshold, level),
+      );
     }
     if (candidates.isEmpty) return;
+
+    // Ranked by how far each lane cleared its *own* threshold (a ratio), not
+    // by the raw margin: the raw margin is always biggest in the bass, which
+    // is what used to send most tiles down the left-hand lane.
+    candidates.sort((a, b) => b.ratio.compareTo(a.ratio));
+    final bestLevel =
+        (candidates.first.level / _config.gateWeight(candidates.first.lane))
+            .clamp(0.0, 1.0);
+    final globalQuietScale = 1.0 + (0.50 - bestLevel).clamp(0.0, 0.38) * 1.5;
+    final effectiveGlobalRefractory = Duration(
+      microseconds: (_config.globalRefractory.inMicroseconds * globalQuietScale)
+          .round(),
+    );
 
     // One kick drum smears energy across every band. Without a global gate it
     // would light all four lanes at once, which is unplayable and doesn't
     // reflect the music either.
     final lastGlobal = _lastGlobalOnset;
     if (lastGlobal != null &&
-        position - lastGlobal < _config.globalRefractory) {
+        position - lastGlobal < effectiveGlobalRefractory) {
       return;
     }
 
-    candidates.sort((a, b) => b.margin.compareTo(a.margin));
     final taken = candidates.take(_config.maxLanesPerFrame);
     for (final candidate in taken) {
-      final level = _laneEnergy(bands, candidate.lane);
+      final level = candidate.level;
       _lanes[candidate.lane]
         ..lastOnsetAt = position
         ..open = _OpenOnset(
@@ -316,10 +448,11 @@ double shapeLevel(double value, VisualizerTuning tuning) {
 }
 
 class _Candidate {
-  const _Candidate(this.lane, this.margin, this.ratio);
+  const _Candidate(this.lane, this.margin, this.ratio, this.level);
   final int lane;
   final double margin;
   final double ratio;
+  final double level;
 }
 
 class _OpenOnset {
@@ -339,6 +472,12 @@ class _LaneState {
   final List<double> _flux = [];
   Duration? lastOnsetAt;
   _OpenOnset? open;
+
+  /// The loudest this lane has been lately on this track, decaying slowly.
+  /// Deliberately *not* cleared by [reset]: a seek doesn't make the song any
+  /// quieter, and the song-relative gate needs that memory to recognise a
+  /// fade-out as quiet.
+  double energyPeak = 0;
 
   void pushFlux(double value, int window) {
     _flux.add(value);

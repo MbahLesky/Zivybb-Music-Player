@@ -48,8 +48,18 @@ class PlaybackSessionRepository {
             .getSingleOrNull();
     if (row == null) return null;
 
-    final decoded = jsonDecode(row.songIdsJson);
-    final songIds = decoded is List ? decoded.cast<String>() : <String>[];
+    List<String> songIds;
+    try {
+      final decoded = jsonDecode(row.songIdsJson);
+      songIds = decoded is List
+          ? [
+              for (final item in decoded)
+                if (item is String) item,
+            ]
+          : <String>[];
+    } catch (_) {
+      songIds = <String>[];
+    }
 
     return PlaybackSession(
       songIds: songIds,

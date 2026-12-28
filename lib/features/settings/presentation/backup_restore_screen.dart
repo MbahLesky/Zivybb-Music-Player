@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:file_selector/file_selector.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
@@ -28,6 +28,17 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
     setState(() => _busy = true);
     try {
       await ref.read(backupRepositoryProvider).createBackup();
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Backup created.')));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Failed to create backup: $e')));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -39,7 +50,7 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
       builder: (context) => AlertDialog(
         title: const Text('Restore backup?'),
         content: const Text(
-          'This adds back the playlists, liked songs, and vibes from '
+          'This adds back the playlists, liked songs, vibes, and vibe folders from '
           'this backup, and applies its settings. It won\'t remove anything '
           'you\'ve added since.',
         ),
@@ -55,7 +66,7 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true) return;
 
     setState(() => _busy = true);
     try {
@@ -66,43 +77,121 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
           context,
         ).showSnackBar(const SnackBar(content: Text('Backup restored.')));
       }
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              "Something in that backup couldn't be read, so it may only be "
-              'partly restored.',
-            ),
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Failed to restore backup: $e')));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  /// Brings in a backup file exported earlier, then offers to restore it.
-  Future<void> _import() async {
-    final messenger = ScaffoldMessenger.of(context);
-    setState(() => _busy = true);
-    BackupEntry? imported;
+  Future<void> _deleteBackup(BackupEntry entry) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete backup?'),
+        content: Text(
+          'Delete the backup from ${_formatTimestamp(entry.createdAt)}? '
+          'This cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
     try {
-      // No type filter: file managers label a shared .json as anything from
-      // text to a bare binary, and a filter would grey out a good backup.
-      final file = await openFile();
-      if (file == null) return;
-      imported = await ref
-          .read(backupRepositoryProvider)
-          .importBackup(await file.readAsString());
-    } catch (_) {
-      messenger.showSnackBar(
-        const SnackBar(content: Text("That file isn't a Zivybb backup.")),
+      await ref.read(backupRepositoryProvider).deleteBackup(entry.id);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Failed to delete backup: $e')));
+      }
+    }
+  }
+
+  Future<void> _restoreFromFile() async {
+    final List<PlatformFile> files;
+    try {
+      files = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['json'],
       );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not open file picker: $e')),
+        );
+      }
+      return;
+    }
+    if (files.isEmpty) return;
+
+    final selected = files.first;
+    final path = selected.path;
+    if (path == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not access the selected file.')),
+        );
+      }
+      return;
+    }
+
+    if (!mounted) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Restore from file?'),
+        content: Text(
+          'This adds back the playlists, liked songs, vibes, and vibe folders from '
+          '"${selected.name}", and applies its settings. '
+          'It won\'t remove anything you\'ve added since.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Restore'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    setState(() => _busy = true);
+    try {
+      await ref.read(backupRepositoryProvider).restoreFromFile(File(path));
+      await ref.read(vibePlaylistGeneratorProvider).regenerateAll();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Backup restored from file.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Failed to restore backup: $e')));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-    if (imported != null && mounted) await _restore(imported.id);
   }
 
   @override
@@ -116,16 +205,31 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
         children: [
           Padding(
             padding: const EdgeInsets.all(16),
-            child: GradientButton(
-              onPressed: _busy ? null : _backUpNow,
-              icon: Icons.backup,
-              child: const Text('Back Up Now'),
+            child: Row(
+              children: [
+                Expanded(
+                  child: GradientButton(
+                    onPressed: _busy ? null : _backUpNow,
+                    icon: Icons.backup,
+                    child: const Text('Back Up Now'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _busy ? null : _restoreFromFile,
+                    icon: const Icon(Icons.file_open_outlined),
+                    label: const Text('Restore File'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ),
-          TextButton.icon(
-            onPressed: _busy ? null : _import,
-            icon: const Icon(Icons.file_open_outlined),
-            label: const Text('Import a backup file'),
           ),
           if (_busy) const LinearProgressIndicator(),
           Expanded(
@@ -159,9 +263,7 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
                             tooltip: 'Delete backup',
                             onPressed: _busy
                                 ? null
-                                : () => ref
-                                      .read(backupRepositoryProvider)
-                                      .deleteBackup(entry.id),
+                                : () => _deleteBackup(entry),
                           ),
                         ],
                       ),
@@ -193,12 +295,18 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
       );
       return;
     }
-    await SharePlus.instance.share(
-      ShareParams(
-        files: [XFile(entry.filePath, mimeType: 'application/json')],
-        subject: 'Zivybb backup ${_formatTimestamp(entry.createdAt)}',
-      ),
-    );
+    try {
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(entry.filePath, mimeType: 'application/json')],
+          subject: 'Zivybb backup ${_formatTimestamp(entry.createdAt)}',
+        ),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Failed to export backup: $e')),
+      );
+    }
   }
 
   String _formatTimestamp(DateTime dateTime) {

@@ -21,65 +21,130 @@ Future<PlaylistEditResult?> showPlaylistEditDialog(
   bool showCoverPicker = false,
   String? currentCoverPath,
 }) {
-  final controller = TextEditingController(text: initialValue);
-  String? pickedCoverPath = currentCoverPath;
   return showDialog<PlaylistEditResult>(
     context: context,
-    builder: (context) => StatefulBuilder(
-      builder: (context, setState) => AlertDialog(
-        title: Text(title),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (showCoverPicker)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: GestureDetector(
-                  onTap: () async {
-                    final picked = await ImagePicker().pickImage(
-                      source: ImageSource.gallery,
-                      maxWidth: 800,
-                    );
-                    if (picked != null) {
-                      setState(() => pickedCoverPath = picked.path);
-                    }
-                  },
-                  child: CircleAvatar(
-                    radius: 36,
-                    backgroundImage: pickedCoverPath != null
-                        ? FileImage(File(pickedCoverPath!))
-                        : null,
-                    child: pickedCoverPath == null
-                        ? const Icon(Icons.add_photo_alternate_outlined)
-                        : null,
+    builder: (_) => _PlaylistEditDialog(
+      title: title,
+      initialValue: initialValue,
+      showCoverPicker: showCoverPicker,
+      currentCoverPath: currentCoverPath,
+    ),
+  );
+}
+
+class _PlaylistEditDialog extends StatefulWidget {
+  const _PlaylistEditDialog({
+    required this.title,
+    required this.initialValue,
+    required this.showCoverPicker,
+    required this.currentCoverPath,
+  });
+
+  final String title;
+  final String initialValue;
+  final bool showCoverPicker;
+  final String? currentCoverPath;
+
+  @override
+  State<_PlaylistEditDialog> createState() => _PlaylistEditDialogState();
+}
+
+class _PlaylistEditDialogState extends State<_PlaylistEditDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialValue,
+  );
+  late String? _pickedCoverPath = widget.currentCoverPath;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickCover() async {
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 800,
+      );
+      if (!mounted || picked == null) return;
+      setState(() => _pickedCoverPath = picked.path);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not open image picker.')),
+      );
+    }
+  }
+
+  void _submit() {
+    Navigator.of(context).pop(
+      PlaylistEditResult(
+        name: _controller.text.trim(),
+        coverImagePath: _pickedCoverPath == widget.currentCoverPath
+            ? null
+            : _pickedCoverPath,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final coverPath = _pickedCoverPath;
+
+    return AlertDialog(
+      title: Text(widget.title),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (widget.showCoverPicker)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: GestureDetector(
+                onTap: _pickCover,
+                child: SizedBox(
+                  width: 72,
+                  height: 72,
+                  child: ClipOval(
+                    child: coverPath != null
+                        ? Image.file(
+                            File(coverPath),
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) =>
+                                _coverPlaceholder(scheme),
+                          )
+                        : _coverPlaceholder(scheme),
                   ),
                 ),
               ),
-            TextField(
-              controller: controller,
-              autofocus: true,
-              decoration: const InputDecoration(hintText: 'Playlist name'),
             ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(
-              PlaylistEditResult(
-                name: controller.text.trim(),
-                coverImagePath: pickedCoverPath == currentCoverPath
-                    ? null
-                    : pickedCoverPath,
-              ),
-            ),
-            child: const Text('Save'),
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _submit(),
+            decoration: const InputDecoration(hintText: 'Playlist name'),
           ),
         ],
       ),
-    ),
-  );
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        TextButton(onPressed: _submit, child: const Text('Save')),
+      ],
+    );
+  }
+
+  Widget _coverPlaceholder(ColorScheme scheme) {
+    return ColoredBox(
+      color: scheme.surfaceContainerHighest,
+      child: Icon(
+        Icons.add_photo_alternate_outlined,
+        color: scheme.onSurfaceVariant,
+      ),
+    );
+  }
 }

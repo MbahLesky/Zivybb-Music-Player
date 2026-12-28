@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
@@ -133,12 +134,24 @@ class VibeTagRepository {
 
   /// Emits every song's vibe ids, keyed by song id, so list tiles can show
   /// their chips from one shared stream rather than a query per row.
+  ///
+  /// Reuses the previous list instance for any song whose vibe ids are
+  /// unchanged so `.select((v) => v.value?[songId])` only notifies the song
+  /// that was actually edited.
   Stream<Map<String, List<String>>> watchSongVibeIds() {
+    var previous = const <String, List<String>>{};
     return _database.select(_database.songVibes).watch().map((rows) {
       final bySong = <String, List<String>>{};
       for (final row in rows) {
         bySong.putIfAbsent(row.songId, () => []).add(row.vibeTagId);
       }
+      for (final entry in bySong.entries) {
+        final prevList = previous[entry.key];
+        if (prevList != null && listEquals(prevList, entry.value)) {
+          bySong[entry.key] = prevList;
+        }
+      }
+      previous = bySong;
       return bySong;
     });
   }
@@ -165,6 +178,39 @@ class VibeTagRepository {
           (t) => t.songId.equals(songId) & t.vibeTagId.equals(vibeTagId),
         ))
         .go();
+  }
+
+  /// Adds or removes [vibeTagId] across [songIds] in one transaction/batch,
+  /// chunking deletes so SQLite's bind variable limit is never exceeded.
+  Future<void> batchUpdateSongVibe(
+    Iterable<String> songIds,
+    String vibeTagId, {
+    required bool add,
+  }) async {
+    final unique = songIds.toSet().toList(growable: false);
+    if (unique.isEmpty) return;
+    await _database.transaction(() async {
+      if (add) {
+        await _database.batch((batch) {
+          batch.insertAll(_database.songVibes, [
+            for (final songId in unique)
+              SongVibesCompanion.insert(songId: songId, vibeTagId: vibeTagId),
+          ], mode: InsertMode.insertOrIgnore);
+        });
+      } else {
+        const chunkSize = 500;
+        for (var i = 0; i < unique.length; i += chunkSize) {
+          final end = (i + chunkSize < unique.length)
+              ? i + chunkSize
+              : unique.length;
+          final chunk = unique.sublist(i, end);
+          await (_database.delete(_database.songVibes)..where(
+                (t) => t.vibeTagId.equals(vibeTagId) & t.songId.isIn(chunk),
+              ))
+              .go();
+        }
+      }
+    });
   }
 
   /// Replaces a song's vibes wholesale — used when restoring a backup.
@@ -209,12 +255,12 @@ class VibeTagRepository {
     );
   }
 
-  /// Inserts a vibe tag with a caller-supplied id, keeping the one already
-  /// stored if it exists — used when restoring a backup.
+  /// Inserts a vibe tag with a caller-supplied id, or updates it if it
+  /// exists — used when restoring a backup.
   Future<void> upsertVibeTag(VibeTag tag, {required int sortOrder}) {
     return _database
         .into(_database.vibeTags)
-        .insert(
+        .insertOnConflictUpdate(
           VibeTagsCompanion.insert(
             id: tag.id,
             label: tag.label,
@@ -222,7 +268,6 @@ class VibeTagRepository {
             sortOrder: Value(sortOrder),
             categoryId: Value(tag.categoryId),
           ),
-          mode: InsertMode.insertOrIgnore,
         );
   }
 
@@ -338,22 +383,21 @@ class VibeTagRepository {
     return rows.map(VibeCategory.fromRow).toList(growable: false);
   }
 
-  /// Inserts a folder with a caller-supplied id, keeping the one already
-  /// stored if it exists — used when restoring a backup.
+  /// Inserts a folder with a caller-supplied id, or updates it if it
+  /// exists — used when restoring a backup.
   Future<void> upsertVibeCategory(
     VibeCategory category, {
     required int sortOrder,
   }) {
     return _database
         .into(_database.vibeCategories)
-        .insert(
+        .insertOnConflictUpdate(
           VibeCategoriesCompanion.insert(
             id: category.id,
             name: category.name,
             colorHex: category.colorHex,
             sortOrder: Value(sortOrder),
           ),
-          mode: InsertMode.insertOrIgnore,
         );
   }
 

@@ -13,10 +13,9 @@ final equalizerPresetsStreamProvider = StreamProvider<List<EqualizerPreset>>((
 /// The band gains for the user's selected preset, or `null` if none is
 /// selected (flat / equalizer disabled).
 final effectiveEqualizerBandGainsProvider = Provider<List<double>?>((ref) {
-  final presetId = ref
-      .watch(settingsStreamProvider)
-      .value
-      ?.currentEqualizerPresetId;
+  final presetId = ref.watch(
+    settingsStreamProvider.select((s) => s.value?.currentEqualizerPresetId),
+  );
   if (presetId == null) return null;
 
   final presets = ref.watch(equalizerPresetsStreamProvider).value ?? const [];

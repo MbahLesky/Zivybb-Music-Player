@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,9 +7,10 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../../../core/services/audio_visualizer_service.dart';
 import '../../../core/theme/app_gradients.dart';
+import '../../../data/models/app_settings.dart';
 import '../../../data/models/song.dart';
 import '../../../data/repositories/game_score_repository.dart';
-import '../../../shared/widgets/gradient_app_bar.dart';
+import '../../../data/repositories/song_repository.dart';
 import '../../../shared/widgets/song_artwork.dart';
 import '../../playback/application/playback_controller.dart';
 import '../../settings/application/settings_controller.dart';
@@ -17,6 +20,7 @@ import '../application/game_clock.dart';
 import '../application/game_scoring.dart';
 import '../application/simulated_beat_source.dart';
 import '../application/tile_geometry.dart';
+import '../application/tile_planner.dart';
 import 'rhythm_tile_painter.dart';
 
 /// Rhythm mode: tap the tiles the music throws at you.
@@ -58,9 +62,19 @@ class _RhythmGameScreenState extends ConsumerState<RhythmGameScreen> {
   @override
   void initState() {
     super.initState();
-    // The player is looking at the screen and tapping, not touching the
-    // system's idle timer.
-    WakelockPlus.enable();
+    // Keep the screen awake only while music is actively playing so pausing
+    // lets the display sleep normally.
+    ref.listenManual<bool>(
+      playbackControllerProvider.select((state) => state.isPlaying),
+      (_, isPlaying) {
+        if (isPlaying) {
+          WakelockPlus.enable();
+        } else {
+          WakelockPlus.disable();
+        }
+      },
+      fireImmediately: true,
+    );
   }
 
   @override
@@ -74,33 +88,261 @@ class _RhythmGameScreenState extends ConsumerState<RhythmGameScreen> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final song = ref.watch(
+    final queuedSong = ref.watch(
       playbackControllerProvider.select((state) => state.currentSong),
     );
+    final song = queuedSong == null
+        ? null
+        : ref.watch(songStreamProvider(queuedSong.id)).value ?? queuedSong;
+    final difficulty = ref.watch(rhythmDifficultyProvider);
+    final isFullScreen = ref.watch(rhythmFullScreenProvider);
 
     return Scaffold(
-      appBar: GradientAppBar(title: const Text('Rhythm mode')),
+      extendBodyBehindAppBar: true,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        leading: const BackButton(),
+        title: song == null
+            ? const Text('Rhythm mode')
+            : _AppBarScoreHeader(song: song, run: _run),
+        actions: [
+          PopupMenuButton<RhythmDifficulty>(
+            tooltip: 'Difficulty (${difficulty.label})',
+            initialValue: difficulty,
+            onSelected: (selected) => ref
+                .read(settingsControllerProvider.notifier)
+                .setRhythmDifficulty(selected),
+            itemBuilder: (context) => [
+              for (final level in RhythmDifficulty.values)
+                PopupMenuItem(
+                  value: level,
+                  child: Row(
+                    children: [
+                      Icon(
+                        level == difficulty
+                            ? Icons.radio_button_checked
+                            : Icons.radio_button_off,
+                        size: 18,
+                        color: level == difficulty
+                            ? scheme.primary
+                            : scheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              level.label,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            Text(
+                              level.description,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Chip(
+                visualDensity: VisualDensity.compact,
+                avatar: const Icon(Icons.speed, size: 16),
+                label: Text(difficulty.label),
+              ),
+            ),
+          ),
+        ],
+      ),
       body: DecoratedBox(
         decoration: BoxDecoration(gradient: AppGradients.surface(scheme)),
-        child: SafeArea(
-          child: song == null
-              ? const Center(child: Text('Play something to start a run.'))
-              : Column(
-                  children: [
-                    _ArtworkPanel(song: song),
-                    _TransportAndScores(song: song, run: _run),
-                    _SimulatedSourceBanner(simulated: _simulated),
-                    Expanded(
-                      child: _TileField(
-                        song: song,
-                        run: _run,
-                        simulated: _simulated,
+        child: song == null
+            ? const SafeArea(
+                child: Center(child: Text('Play something to start a run.')),
+              )
+            : Column(
+                children: [
+                  Expanded(
+                    child: isFullScreen
+                        ? Stack(
+                            children: [
+                              Positioned.fill(
+                                child: _TileField(
+                                  song: song,
+                                  run: _run,
+                                  simulated: _simulated,
+                                ),
+                              ),
+                              Positioned(
+                                top:
+                                    MediaQuery.paddingOf(context).top +
+                                    kToolbarHeight +
+                                    4,
+                                left: 12,
+                                right: 12,
+                                child: _SimulatedSourceBanner(
+                                  simulated: _simulated,
+                                ),
+                              ),
+                            ],
+                          )
+                        : Column(
+                            children: [
+                              SizedBox(
+                                height:
+                                    MediaQuery.paddingOf(context).top +
+                                    kToolbarHeight,
+                              ),
+                              _ArtworkPanel(song: song),
+                              _SimulatedSourceBanner(simulated: _simulated),
+                              Expanded(
+                                child: _TileField(
+                                  song: song,
+                                  run: _run,
+                                  simulated: _simulated,
+                                ),
+                              ),
+                            ],
+                          ),
+                  ),
+                  _BottomTransportControls(song: song),
+                ],
+              ),
+      ),
+    );
+  }
+}
+
+/// Live points, best score, and combo badge displayed in the AppBar.
+class _AppBarScoreHeader extends ConsumerWidget {
+  const _AppBarScoreHeader({required this.song, required this.run});
+
+  final Song song;
+  final ValueNotifier<RunScore> run;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final best = ref.watch(gameScoreStreamProvider(song.id)).value;
+
+    return ValueListenableBuilder<RunScore>(
+      valueListenable: run,
+      builder: (context, score, _) {
+        final isNewHigh =
+            best != null && best.highScore > 0 && score.score > best.highScore;
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Rhythm mode',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+                shadows: [
+                  Shadow(
+                    color: Colors.black.withValues(alpha: 0.7),
+                    blurRadius: 4,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 1),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.45),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: theme.colorScheme.outlineVariant.withValues(
+                          alpha: 0.25,
+                        ),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Score ${score.score}',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Best ${best?.highScore ?? 0}',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white70,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (isNewHigh) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.primaryContainer,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        'NEW BEST!',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontWeight: FontWeight.w900,
+                          color: theme.colorScheme.onPrimaryContainer,
+                        ),
                       ),
                     ),
                   ],
-                ),
-        ),
-      ),
+                  if (score.combo > 1) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.primary.withValues(alpha: 0.9),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        'Combo ×${score.combo}',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          color: theme.colorScheme.onPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -225,6 +467,24 @@ class _SimulatedSourceBanner extends ConsumerWidget {
   }
 }
 
+class _ActiveHold {
+  _ActiveHold({
+    required this.pointerId,
+    required this.tile,
+    required this.lane,
+    required this.startMs,
+    required this.totalHoldMs,
+    required this.lastTickMs,
+  });
+
+  final int pointerId;
+  final GameTile tile;
+  final int lane;
+  final double startMs;
+  final double totalHoldMs;
+  double lastTickMs;
+}
+
 /// Part 2 — the board.
 ///
 /// Owns everything that moves at frame rate and never calls `setState`: the
@@ -270,24 +530,28 @@ class _TileFieldState extends ConsumerState<_TileField>
       ValueNotifier(null);
   final GameClock _clock = GameClock();
   final List<GameTile> _tiles = [];
+  final Map<int, _ActiveHold> _activeHolds = {};
   final Map<int, double> _flashes = {};
+  final List<HitEffect> _hitEffects = [];
   final List<Duration> _recentOnsets = [];
+  double _lastHitLineY = 0.0;
 
   late BeatDetector _detector;
   late SimulatedBeatSource _simulated;
   late GameScoreRepository _scores;
 
-  /// How long the board may sit empty before the stand-in pattern takes over.
+  /// How long the board may sit empty when a capture is attached before the
+  /// stand-in pattern takes over.
   ///
-  /// The capture can attach and then report nothing — a silent passage, an
-  /// OEM that returns zeroes, a session that moved out from under it. Without
-  /// this the game just shows an empty board and looks broken, which is
-  /// exactly what it did.
-  static const _silenceBeforeFallback = Duration(milliseconds: 2500);
+  /// The capture can attach and then report a frozen/zero signal on some OEMs.
+  /// Waiting 2s avoids spawning premature fake tiles during a song's opening
+  /// silence while still recovering if the capture never produces a signal.
+  static const _silenceBeforeFallback = Duration(milliseconds: 2000);
 
   /// A position change larger than this is a seek, not ordinary progress.
   static const _seekTolerance = Duration(seconds: 1);
 
+  RhythmDifficulty _difficulty = RhythmDifficulty.medium;
   Duration _travel = TileGeometry.defaultTravel;
   Duration _simulatedCursor = Duration.zero;
 
@@ -301,6 +565,13 @@ class _TileFieldState extends ConsumerState<_TileField>
   /// Game-clock time of the last beat the *real* detector produced, used to
   /// decide when to fall back and when to hand control back.
   double? _lastRealBeatMs;
+
+  /// Whether the attached audio capture has delivered any varying signal on
+  /// this track. Once true, the capture is known to be working, so quiet
+  /// intros, verses, and pauses stay genuinely quiet instead of triggering
+  /// simulated fallback beats.
+  bool _everReceivedRealSignal = false;
+  List<double>? _previousRawBands;
 
   @override
   void initState() {
@@ -337,6 +608,7 @@ class _TileFieldState extends ConsumerState<_TileField>
         }
         _clock.sync(position, speed: playback.speed);
       },
+      fireImmediately: true,
     );
 
     ref.listenManual<bool>(
@@ -365,6 +637,28 @@ class _TileFieldState extends ConsumerState<_TileField>
         if (song != null) _startRun(song);
       },
     );
+
+    ref.listenManual<RhythmDifficulty>(rhythmDifficultyProvider, (
+      _,
+      difficulty,
+    ) {
+      if (difficulty == _difficulty) return;
+      _difficulty = difficulty;
+      _travel = difficulty.travelDuration;
+      _detector = BeatDetector(
+        config: BeatDetectorConfig.from(
+          ref.read(visualizerTuningProvider),
+          difficulty: difficulty,
+        ),
+      );
+      final songId = _runSongId;
+      if (songId != null) {
+        _simulated = SimulatedBeatSource(
+          seed: songId.hashCode,
+          difficulty: difficulty,
+        );
+      }
+    });
   }
 
   @override
@@ -380,18 +674,30 @@ class _TileFieldState extends ConsumerState<_TileField>
     _runSongId = song.id;
     _committed = false;
     _tiles.clear();
+    _activeHolds.clear();
     _flashes.clear();
+    _hitEffects.clear();
     _recentOnsets.clear();
-    _travel = TileGeometry.defaultTravel;
+    _difficulty = ref.read(rhythmDifficultyProvider);
+    _travel = _difficulty.travelDuration;
     _lastRealBeatMs = null;
+    _everReceivedRealSignal = false;
+    _previousRawBands = null;
     _detector = BeatDetector(
-      config: BeatDetectorConfig.from(ref.read(visualizerTuningProvider)),
+      config: BeatDetectorConfig.from(
+        ref.read(visualizerTuningProvider),
+        difficulty: _difficulty,
+      ),
     );
-    _simulated = SimulatedBeatSource(seed: song.id.hashCode);
+    _simulated = SimulatedBeatSource(
+      seed: song.id.hashCode,
+      difficulty: _difficulty,
+    );
     _clock.reset();
-    // Seeded from where the track actually is, not from zero: the clock
-    // resyncs to the real position within a frame or two, and a cursor left
-    // at zero would then be asked for every beat since the start of the song.
+    final playback = ref.read(playbackControllerProvider);
+    _clock.sync(playback.position, speed: playback.speed);
+    // Seeded from where the track actually is, not from zero: a cursor left
+    // at zero would emit every beat since the start of the song on entry.
     _simulatedCursor = _clock.audioPosition;
     _lastSimulatedPosition = null;
     widget.run.value = const RunScore();
@@ -400,6 +706,7 @@ class _TileFieldState extends ConsumerState<_TileField>
   /// Stores the finished run. Guarded because both a track change and
   /// `dispose` can reach it, and a run must only be recorded once.
   void _commitRun() {
+    _activeHolds.clear();
     if (_committed) return;
     _committed = true;
     final songId = _runSongId;
@@ -410,13 +717,58 @@ class _TileFieldState extends ConsumerState<_TileField>
     _scores.recordRun(songId, score: score.score, maxCombo: score.bestCombo);
   }
 
+  bool _isTileHeld(int tileId) {
+    for (final hold in _activeHolds.values) {
+      if (hold.tile.id == tileId) return true;
+    }
+    return false;
+  }
+
   void _onBands(List<double> bands) {
+    final prev = _previousRawBands;
+    _previousRawBands = List<double>.of(bands, growable: false);
+    if (prev != null && !_everReceivedRealSignal) {
+      var maxDiff = 0.0;
+      final len = math.min(bands.length, prev.length);
+      for (var i = 0; i < len; i++) {
+        final diff = (bands[i] - prev[i]).abs();
+        if (diff > maxDiff) maxDiff = diff;
+      }
+      if (maxDiff > 0.004) {
+        _everReceivedRealSignal = true;
+        widget.simulated.value = false;
+      }
+    }
+
+    final playback = ref.read(playbackControllerProvider);
+    final duration = playback.duration;
+    final position = _clock.audioPosition;
+    if (duration > const Duration(seconds: 5) &&
+        position >= duration - const Duration(milliseconds: 2200)) {
+      // Song is in its concluding outro; stop spawning beats so the board clears.
+      return;
+    }
+
+    // Energy threshold: avoid phantom beats during silent/quiet gaps.
+    if (bands.isNotEmpty) {
+      final avgEnergy = bands.reduce((a, b) => a + b) / bands.length;
+      if (avgEnergy < 0.035) {
+        return;
+      }
+    }
+
     final events = _detector.add(
       BandFrame(bands: bands, position: _clock.audioPosition),
     );
     if (events.isEmpty) return;
+    if (_lastRealBeatMs == null && widget.simulated.value) {
+      // Real beats have arrived after a simulated fallback; clear stand-in
+      // tiles so the board strictly reflects the actual music from here on.
+      _tiles.clear();
+    }
     _lastRealBeatMs = _clock.nowMs;
-    // A capture that has started producing again takes the board back.
+    _everReceivedRealSignal = true;
+    // A capture that has started producing takes the board back.
     widget.simulated.value = false;
     for (final event in events) {
       _spawn(event);
@@ -437,14 +789,16 @@ class _TileFieldState extends ConsumerState<_TileField>
     if (_recentOnsets.length > 24) _recentOnsets.removeAt(0);
 
     _travel = TileGeometry.quantiseTravel(
-      TileGeometry.defaultTravel,
+      _difficulty.travelDuration,
       estimateBeatPeriod(_recentOnsets),
     );
 
-    if (_tiles.length >= _maxTiles) return;
+    if (_tiles.length >= math.min(_maxTiles, _difficulty.maxLiveTiles)) return;
     final now = _clock.nowMs;
     final hitMs = hitAtMs ?? now + _travel.inMilliseconds;
-    _tiles.add(
+    TilePlanner.place(
+      _tiles,
+      isHeld: _isTileHeld,
       GameTile(
         id: _nextTileId++,
         lane: event.lane.clamp(0, _laneCount - 1),
@@ -468,14 +822,15 @@ class _TileFieldState extends ConsumerState<_TileField>
 
   /// Whether the stand-in pattern should be driving the board right now.
   ///
-  /// True when there is no capture at all, and also when there *is* one that
-  /// has gone quiet for [_silenceBeforeFallback] — an attached capture that
-  /// reports nothing used to leave the board permanently empty.
+  /// True when there is no capture at all, or when an attached capture has
+  /// emitted neither a real beat nor any varying signal for
+  /// [_silenceBeforeFallback]. Once the capture has proven it is delivering
+  /// real audio for the track, quiet intros, verses, and pauses stay quiet
+  /// rather than spawning fake beats.
   bool get _needsSimulatedBeats {
     if (ref.read(visualizerSourceControllerProvider) == null) return true;
-    final lastReal = _lastRealBeatMs;
-    if (lastReal == null) return true;
-    return _clock.nowMs - lastReal > _silenceBeforeFallback.inMilliseconds;
+    if (_everReceivedRealSignal || _lastRealBeatMs != null) return false;
+    return _clock.nowMs > _silenceBeforeFallback.inMilliseconds;
   }
 
   /// Lays down the stand-in pattern's beats for the stretch of song about to
@@ -489,6 +844,14 @@ class _TileFieldState extends ConsumerState<_TileField>
     widget.simulated.value = true;
 
     final position = _clock.audioPosition;
+    final duration = ref.read(playbackControllerProvider).duration;
+
+    if (position < const Duration(milliseconds: 600)) return;
+    if (duration > const Duration(seconds: 5) &&
+        position >= duration - const Duration(milliseconds: 2200)) {
+      return;
+    }
+
     final previous = _lastSimulatedPosition;
     _lastSimulatedPosition = position;
 
@@ -514,12 +877,34 @@ class _TileFieldState extends ConsumerState<_TileField>
   void _onTick(Duration elapsed) {
     _clock.tick(elapsed);
 
-    if (_clock.isRunning) _generateSimulatedBeats();
+    if (_clock.isRunning) {
+      widget.simulated.value = _needsSimulatedBeats;
+      _generateSimulatedBeats();
+    }
 
     final now = _clock.nowMs;
     const config = ScoringConfig();
+
+    // Process active holds: ticking score points and auto-completion
+    final completedHolds = <int>[];
+    for (final hold in _activeHolds.values) {
+      final elapsedHold = now - hold.startMs;
+      if (now - hold.lastTickMs >= 100) {
+        hold.lastTickMs = now;
+        widget.run.value = widget.run.value.applyHoldTick(20);
+        _flashes[hold.lane] = now;
+      }
+      if (elapsedHold >= hold.totalHoldMs) {
+        completedHolds.add(hold.pointerId);
+      }
+    }
+    for (final pointerId in completedHolds) {
+      _terminateHold(pointerId, completed: true);
+    }
+
     var missed = 0;
     _tiles.removeWhere((tile) {
+      if (_isTileHeld(tile.id)) return false;
       final expired = TileGeometry.isExpired(
         nowMs: now,
         hitMs: tile.hitMs,
@@ -531,13 +916,20 @@ class _TileFieldState extends ConsumerState<_TileField>
     for (var i = 0; i < missed; i++) {
       widget.run.value = widget.run.value.applyMiss();
     }
+    if (missed > 0) {
+      _showJudgement(HitJudgement.miss);
+    }
 
     _flashes.removeWhere((_, at) => now - at > 240);
+    _hitEffects.removeWhere((effect) => now - effect.atMs > 350);
     _repaint.value++;
   }
 
-  void _onTap(Offset localPosition, Size size) {
-    if (size.width <= 0) return;
+  void _onPointerDown(int pointerId, Offset localPosition, Size size) {
+    // Ignore taps while paused so touching the frozen board can't penalize the
+    // player's combo or score stray misses.
+    if (!_clock.isRunning) return;
+    if (size.width <= 0 || size.height <= 0) return;
     final lane = (localPosition.dx / (size.width / _laneCount)).floor().clamp(
       0,
       _laneCount - 1,
@@ -546,11 +938,43 @@ class _TileFieldState extends ConsumerState<_TileField>
     _flashes[lane] = now;
 
     const config = ScoringConfig();
+    final hitLineY = size.height * _hitLineFraction;
+    _lastHitLineY = hitLineY;
+    final tapY = localPosition.dy;
+
     GameTile? best;
     var bestError = double.infinity;
+    bool directTileTap = false;
+
     for (final tile in _tiles) {
       if (tile.lane != lane) continue;
+      if (_isTileHeld(tile.id)) continue;
+
+      final head = TileGeometry.headY(
+        nowMs: now,
+        hitMs: tile.hitMs,
+        travelMs: tile.travelMs,
+        hitLineY: hitLineY,
+      );
+      final length = TileGeometry.lengthPx(
+        sustain: tile.sustain,
+        travelMs: tile.travelMs,
+        hitLineY: hitLineY,
+        level: tile.level,
+      );
+      final top = head - length;
+
+      // Check if user tapped directly on the tile along its path
+      final touchesTile = tapY >= (top - 20) && tapY <= (head + 25);
       final error = (tile.hitMs - now).abs();
+
+      if (touchesTile) {
+        best = tile;
+        bestError = error;
+        directTileTap = true;
+        break;
+      }
+
       if (error < bestError) {
         bestError = error;
         best = tile;
@@ -558,21 +982,115 @@ class _TileFieldState extends ConsumerState<_TileField>
     }
 
     if (best == null ||
-        bestError > config.goodWindow.inMilliseconds.toDouble()) {
+        (!directTileTap &&
+            bestError > config.goodWindow.inMilliseconds.toDouble())) {
       // A tap with nothing in reach. It costs the combo, which is what stops
       // mashing every lane from being the best strategy.
       widget.run.value = widget.run.value.applyStray();
       _showJudgement(HitJudgement.miss);
+      _hitEffects.add(
+        HitEffect(lane: lane, y: tapY, atMs: now, judgement: HitJudgement.miss),
+      );
       return;
     }
 
-    final judgement = judgeHit(
+    HitJudgement judgement = judgeHit(
       Duration(milliseconds: (now - best.hitMs).round()),
       config: config,
     );
-    widget.run.value = widget.run.value.applyHit(judgement, best.sustain);
-    _showJudgement(judgement);
-    _tiles.remove(best);
+    if (directTileTap && judgement == HitJudgement.miss) {
+      judgement = HitJudgement.good;
+    }
+
+    final hitHeadY = TileGeometry.headY(
+      nowMs: now,
+      hitMs: best.hitMs,
+      travelMs: best.travelMs,
+      hitLineY: hitLineY,
+    );
+    final effectY = directTileTap ? tapY : hitHeadY;
+
+    if (best.isHoldTile) {
+      final holdMs = best.sustain.inMilliseconds.toDouble();
+      _activeHolds[pointerId] = _ActiveHold(
+        pointerId: pointerId,
+        tile: best,
+        lane: lane,
+        startMs: now,
+        totalHoldMs: holdMs,
+        lastTickMs: now,
+      );
+      widget.run.value = widget.run.value.applyHit(judgement, Duration.zero);
+      _showJudgement(judgement);
+      _hitEffects.add(
+        HitEffect(lane: lane, y: effectY, atMs: now, judgement: judgement),
+      );
+    } else {
+      widget.run.value = widget.run.value.applyHit(judgement, best.sustain);
+      _showJudgement(judgement);
+      _hitEffects.add(
+        HitEffect(lane: lane, y: effectY, atMs: now, judgement: judgement),
+      );
+      _tiles.remove(best);
+    }
+  }
+
+  void _onPointerMove(int pointerId, Offset localPosition, Size size) {
+    final hold = _activeHolds[pointerId];
+    if (hold == null || size.width <= 0) return;
+    final currentLane = (localPosition.dx / (size.width / _laneCount))
+        .floor()
+        .clamp(0, _laneCount - 1);
+    if (currentLane != hold.lane) {
+      _terminateHold(pointerId, completed: false);
+    }
+  }
+
+  void _onPointerUp(int pointerId) {
+    final hold = _activeHolds[pointerId];
+    if (hold == null) return;
+    final now = _clock.nowMs;
+    final heldRatio = (now - hold.startMs) / hold.totalHoldMs;
+    _terminateHold(pointerId, completed: heldRatio >= 0.8);
+  }
+
+  void _onPointerCancel(int pointerId) {
+    _terminateHold(pointerId, completed: false);
+  }
+
+  void _terminateHold(int pointerId, {required bool completed}) {
+    final hold = _activeHolds.remove(pointerId);
+    if (hold == null) return;
+    _tiles.remove(hold.tile);
+
+    final now = _clock.nowMs;
+    final y = _lastHitLineY > 0 ? _lastHitLineY : 0.0;
+    if (completed) {
+      widget.run.value = widget.run.value.applyHit(
+        HitJudgement.perfect,
+        Duration.zero,
+      );
+      _showJudgement(HitJudgement.perfect);
+      _hitEffects.add(
+        HitEffect(
+          lane: hold.lane,
+          y: y,
+          atMs: now,
+          judgement: HitJudgement.perfect,
+        ),
+      );
+    } else {
+      widget.run.value = widget.run.value.applyMiss();
+      _showJudgement(HitJudgement.miss);
+      _hitEffects.add(
+        HitEffect(
+          lane: hold.lane,
+          y: y,
+          atMs: now,
+          judgement: HitJudgement.miss,
+        ),
+      );
+    }
   }
 
   /// Puts the verdict on screen for a moment.
@@ -584,20 +1102,56 @@ class _TileFieldState extends ConsumerState<_TileField>
     _judgement.value = (judgement: judgement, atMs: _clock.nowMs);
   }
 
+  /// Builds live [ActiveHoldInfo] entries on every painter frame so held tiles
+  /// stay pinned at the hit line and shrink smoothly as the hold progresses.
+  Map<int, ActiveHoldInfo> _buildActiveHolds(double hitLineY, double now) {
+    if (_activeHolds.isEmpty) return const {};
+    final result = <int, ActiveHoldInfo>{};
+    for (final hold in _activeHolds.values) {
+      final elapsed = (now - hold.startMs).clamp(0.0, hold.totalHoldMs);
+      final progress = hold.totalHoldMs > 0
+          ? (elapsed / hold.totalHoldMs).clamp(0.0, 1.0)
+          : 1.0;
+      final initialLength = TileGeometry.lengthPx(
+        sustain: hold.tile.sustain,
+        travelMs: hold.tile.travelMs,
+        hitLineY: hitLineY,
+        level: hold.tile.level,
+      );
+      final tailY = (hitLineY - initialLength) + (initialLength * progress);
+      result[hold.tile.id] = ActiveHoldInfo(
+        tileId: hold.tile.id,
+        lane: hold.lane,
+        progress: progress,
+        tailY: tailY,
+        headY: hitLineY,
+      );
+    }
+    return result;
+  }
+
   @override
   Widget build(BuildContext context) {
     final color = ref.watch(visualizerColorProvider);
+    final isPlaying = ref.watch(
+      playbackControllerProvider.select((state) => state.isPlaying),
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final size = Size(constraints.maxWidth, constraints.maxHeight);
+        final hitLineY = size.height * _hitLineFraction;
+        _lastHitLineY = hitLineY;
+
         return RepaintBoundary(
           child: Listener(
-            // onPointerDown, not a tap gesture: a tap waits for pointer-up and
-            // for the gesture arena to settle, and this screen cannot spare
-            // those milliseconds.
             behavior: HitTestBehavior.opaque,
-            onPointerDown: (event) => _onTap(event.localPosition, size),
+            onPointerDown: (event) =>
+                _onPointerDown(event.pointer, event.localPosition, size),
+            onPointerMove: (event) =>
+                _onPointerMove(event.pointer, event.localPosition, size),
+            onPointerUp: (event) => _onPointerUp(event.pointer),
+            onPointerCancel: (event) => _onPointerCancel(event.pointer),
             child: Stack(
               children: [
                 CustomPaint(
@@ -609,6 +1163,8 @@ class _TileFieldState extends ConsumerState<_TileField>
                     color: color,
                     hitLineFraction: _hitLineFraction,
                     flashes: _flashes,
+                    hitEffects: _hitEffects,
+                    activeHoldsBuilder: _buildActiveHolds,
                     repaint: _repaint,
                   ),
                 ),
@@ -616,12 +1172,49 @@ class _TileFieldState extends ConsumerState<_TileField>
                   child: IgnorePointer(
                     child: _JudgementOverlay(
                       judgement: _judgement,
+                      run: widget.run,
                       repaint: _repaint,
                       nowMs: () => _clock.nowMs,
                       linger: _judgementLinger,
                     ),
                   ),
                 ),
+                if (!isPlaying)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: Center(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.65),
+                            borderRadius: BorderRadius.circular(24),
+                            border: Border.all(
+                              color: color.withValues(alpha: 0.4),
+                              width: 1.5,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.pause, color: color, size: 20),
+                              const SizedBox(width: 8),
+                              Text(
+                                'PAUSED',
+                                style: TextStyle(
+                                  color: color,
+                                  fontWeight: FontWeight.bold,
+                                  letterSpacing: 1.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -639,12 +1232,14 @@ class _TileFieldState extends ConsumerState<_TileField>
 class _JudgementOverlay extends StatelessWidget {
   const _JudgementOverlay({
     required this.judgement,
+    required this.run,
     required this.repaint,
     required this.nowMs,
     required this.linger,
   });
 
   final ValueNotifier<({HitJudgement judgement, double atMs})?> judgement;
+  final ValueNotifier<RunScore> run;
   final Listenable repaint;
   final double Function() nowMs;
   final Duration linger;
@@ -661,23 +1256,58 @@ class _JudgementOverlay extends StatelessWidget {
         if (age < 0 || age > linger.inMilliseconds) {
           return const SizedBox.shrink();
         }
-        final fade = 1 - age / linger.inMilliseconds;
+        final fade = (1 - age / linger.inMilliseconds).clamp(0.0, 1.0);
+        final scale = 0.85 + 0.15 * (1.0 - (age / 120.0).clamp(0.0, 1.0));
         final scheme = Theme.of(context).colorScheme;
+        final combo = run.value.combo;
 
         return Align(
           alignment: const Alignment(0, 0.45),
-          child: Opacity(
-            opacity: fade.clamp(0.0, 1.0),
-            child: Text(
-              latest.judgement.label,
-              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                fontWeight: FontWeight.w800,
-                color: switch (latest.judgement) {
-                  HitJudgement.perfect => scheme.primary,
-                  HitJudgement.great => scheme.tertiary,
-                  HitJudgement.good => scheme.secondary,
-                  HitJudgement.miss => scheme.error,
-                },
+          child: Transform.scale(
+            scale: scale,
+            child: Opacity(
+              opacity: fade,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    latest.judgement.label.toUpperCase(),
+                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 2.0,
+                      color: switch (latest.judgement) {
+                        HitJudgement.perfect => scheme.primary,
+                        HitJudgement.great => scheme.tertiary,
+                        HitJudgement.good => scheme.secondary,
+                        HitJudgement.miss => scheme.error,
+                      },
+                      shadows: [
+                        Shadow(
+                          color: Colors.black.withValues(alpha: 0.6),
+                          blurRadius: 8,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (combo > 1 && latest.judgement != HitJudgement.miss) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      '$combo COMBO',
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1.5,
+                        color: scheme.primary,
+                        shadows: [
+                          Shadow(
+                            color: Colors.black.withValues(alpha: 0.6),
+                            blurRadius: 6,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
           ),
@@ -687,12 +1317,11 @@ class _JudgementOverlay extends StatelessWidget {
   }
 }
 
-/// Part 3 — transport plus the live score against the stored best.
-class _TransportAndScores extends ConsumerWidget {
-  const _TransportAndScores({required this.song, required this.run});
+/// Bottom playback transport controls for Rhythm Mode: previous, play/pause, next.
+class _BottomTransportControls extends ConsumerWidget {
+  const _BottomTransportControls({required this.song});
 
   final Song song;
-  final ValueNotifier<RunScore> run;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -700,76 +1329,74 @@ class _TransportAndScores extends ConsumerWidget {
     final isPlaying = ref.watch(
       playbackControllerProvider.select((state) => state.isPlaying),
     );
-    final best = ref.watch(gameScoreStreamProvider(song.id)).value;
     final controller = ref.read(playbackControllerProvider.notifier);
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            song.title,
-            style: theme.textTheme.titleMedium,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+    return Container(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        10,
+        20,
+        MediaQuery.paddingOf(context).bottom + 12,
+      ),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.55),
+        border: Border(
+          top: BorderSide(
+            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.25),
           ),
-          const SizedBox(height: 4),
-          ValueListenableBuilder<RunScore>(
-            valueListenable: run,
-            builder: (context, score, _) => Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'Score ${score.score}   ·   Best ${best?.highScore ?? 0}',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
+                  song.title,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
                   ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                // Only once a streak is actually going: a permanent "Combo x0"
-                // is noise, and the number only means anything while it climbs.
-                if (score.combo > 1) ...[
-                  const SizedBox(width: 12),
-                  Text(
-                    'Combo ×${score.combo}',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: theme.colorScheme.primary,
-                    ),
+                const SizedBox(height: 2),
+                Text(
+                  song.displayArtist,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: Colors.white70,
                   ),
-                ],
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ],
             ),
           ),
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              IconButton(
-                iconSize: 32,
-                icon: const Icon(Icons.skip_previous),
-                tooltip: 'Previous',
-                onPressed: controller.previous,
-              ),
-              const SizedBox(width: 12),
-              IconButton(
-                iconSize: 48,
-                icon: Icon(
-                  isPlaying
-                      ? Icons.pause_circle_filled
-                      : Icons.play_circle_fill,
-                ),
-                tooltip: isPlaying ? 'Pause' : 'Play',
-                onPressed: controller.togglePlayPause,
-              ),
-              const SizedBox(width: 12),
-              IconButton(
-                iconSize: 32,
-                icon: const Icon(Icons.skip_next),
-                tooltip: 'Next',
-                onPressed: controller.next,
-              ),
-            ],
+          const SizedBox(width: 12),
+          IconButton(
+            iconSize: 32,
+            icon: const Icon(Icons.skip_previous, color: Colors.white),
+            tooltip: 'Previous',
+            onPressed: controller.previous,
+          ),
+          const SizedBox(width: 8),
+          IconButton(
+            iconSize: 46,
+            icon: Icon(
+              isPlaying ? Icons.pause_circle_filled : Icons.play_circle_fill,
+              color: theme.colorScheme.primary,
+            ),
+            tooltip: isPlaying ? 'Pause' : 'Play',
+            onPressed: controller.togglePlayPause,
+          ),
+          const SizedBox(width: 8),
+          IconButton(
+            iconSize: 32,
+            icon: const Icon(Icons.skip_next, color: Colors.white),
+            tooltip: 'Next',
+            onPressed: controller.next,
           ),
         ],
       ),

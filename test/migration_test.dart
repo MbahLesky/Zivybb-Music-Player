@@ -191,6 +191,9 @@ void main() {
         '{}',
         reason: 'an upgraded database has no per-folder decisions yet',
       );
+      expect(settings.themeStyleName, 'aurora');
+      expect(settings.rhythmDifficulty, 'medium');
+      expect(settings.rhythmFullScreen, isFalse);
 
       // v13 also adds vibe folders. Existing vibes survive uncategorised —
       // the built-in ids are backfilled by VibeTagRepository.ensureSeeded,

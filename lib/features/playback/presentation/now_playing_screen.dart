@@ -10,9 +10,9 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:ringtone_set_plus/ringtone_set_plus.dart';
 import 'package:share_plus/share_plus.dart';
 
-import '../../../core/utils/track_time.dart';
 import '../../../core/services/audio_player_service.dart';
 import '../../../core/theme/app_gradients.dart';
+import '../../../core/utils/duration_format.dart';
 import '../../../data/models/app_settings.dart';
 import '../../../data/models/song.dart';
 import '../../../data/repositories/playlist_repository.dart';
@@ -35,12 +35,20 @@ import '../../visualizer/presentation/fullscreen_visualizer_screen.dart';
 import '../../visualizer/presentation/visualizer_seek_bar.dart';
 import '../../visualizer/presentation/wave_visualizer.dart';
 import '../application/playback_controller.dart';
+import 'lyrics_sheet.dart';
 import 'now_playing_gestures.dart';
 import 'now_playing_more_sheet.dart';
 import 'queue_screen.dart';
 import 'sleep_timer_sheet.dart';
 
 const _speedOptions = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+const _pitchPresets = <(String, double)>[
+  ('-6 st', 0.71),
+  ('-3 st', 0.84),
+  ('Normal (1.0x)', 1.0),
+  ('+3 st', 1.19),
+  ('+6 st', 1.41),
+];
 
 /// Full playback experience for the current track.
 ///
@@ -65,20 +73,51 @@ class NowPlayingScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final playback = ref.watch(playbackControllerProvider);
-    final queuedSong = playback.currentSong;
-    final settings =
-        ref.watch(settingsStreamProvider).value ?? const AppSettings();
-    // The library's copy rather than the queue's, which is a snapshot from
-    // when the queue was loaded: likes and Tag Editor changes made since
-    // would otherwise not show here, and reopening the editor would offer
-    // the old text back.
+    final (
+      queuedSong,
+      isPlaying,
+      shuffleEnabled,
+      repeatMode,
+      previewModeEnabled,
+      sourcePlaylistId,
+    ) = ref.watch(
+      playbackControllerProvider.select(
+        (s) => (
+          s.currentSong,
+          s.isPlaying,
+          s.shuffleEnabled,
+          s.repeatMode,
+          s.previewModeEnabled,
+          s.sourcePlaylistId,
+        ),
+      ),
+    );
+    final (
+      seekStep,
+      compact,
+      effectivePlacement,
+      visualizerIsSeekBar,
+      visualizerIsCircularSeekBar,
+    ) = ref.watch(
+      settingsStreamProvider.select((s) {
+        final v = s.value ?? const AppSettings();
+        return (
+          v.seekStep,
+          v.compactNowPlaying,
+          v.effectiveVisualizerPlacement,
+          v.visualizerIsSeekBar,
+          v.visualizerIsCircularSeekBar,
+        );
+      }),
+    );
+    // Watched separately so the like state and edited metadata (title, artist,
+    // album) reflect live changes, since `queuedSong` is a snapshot taken when
+    // the queue was loaded.
     final song = queuedSong == null
         ? null
         : ref.watch(songStreamProvider(queuedSong.id)).value ?? queuedSong;
     final isLiked = song?.isLiked ?? false;
-    final seekSeconds = settings.seekStep.inSeconds;
-    final compact = settings.compactNowPlaying;
+    final seekSeconds = seekStep.inSeconds;
 
     return Scaffold(
       appBar: GradientAppBar(
@@ -86,10 +125,10 @@ class NowPlayingScreen extends ConsumerWidget {
         actions: [
           AppBarIconAction(
             icon: const Icon(Icons.timelapse),
-            iconColor: playback.previewModeEnabled
+            iconColor: previewModeEnabled
                 ? Theme.of(context).colorScheme.primary
                 : Theme.of(context).colorScheme.onSurfaceVariant,
-            tooltip: playback.previewModeEnabled
+            tooltip: previewModeEnabled
                 ? 'Preview mode on (30s clips)'
                 : 'Preview mode off',
             onPressed: () => ref
@@ -185,7 +224,7 @@ class NowPlayingScreen extends ConsumerWidget {
                                       if (!compact) ...[
                                         const SizedBox(height: 4),
                                         Text(
-                                          '${song.artist} — ${song.album}',
+                                          song.displaySubtitle,
                                           style: Theme.of(
                                             context,
                                           ).textTheme.bodyMedium,
@@ -193,13 +232,11 @@ class NowPlayingScreen extends ConsumerWidget {
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                         ),
-                                        Padding(
+                                        VibeChips(
+                                          songId: song.id,
+                                          compact: false,
                                           padding: const EdgeInsets.only(
                                             top: 8,
-                                          ),
-                                          child: VibeChips(
-                                            songId: song.id,
-                                            compact: false,
                                           ),
                                         ),
                                       ],
@@ -209,42 +246,13 @@ class NowPlayingScreen extends ConsumerWidget {
                               ),
                               const _CrossfadeIndicator(),
                               const SizedBox(height: 8),
-                              _ProgressBar(
-                                position: playback.position,
-                                duration: playback.duration,
-                                settings: settings,
+                              _ProgressSection(
+                                visualizerIsSeekBar: visualizerIsSeekBar,
+                                visualizerIsCircularSeekBar:
+                                    visualizerIsCircularSeekBar,
                                 onSeek: (value) => ref
                                     .read(playbackControllerProvider.notifier)
                                     .seek(value),
-                              ),
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                ),
-                                child: Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(
-                                      formatTrackTime(
-                                        playback.position,
-                                        padMinutes: true,
-                                      ),
-                                      style: Theme.of(
-                                        context,
-                                      ).textTheme.bodySmall,
-                                    ),
-                                    Text(
-                                      formatTrackTime(
-                                        playback.duration,
-                                        padMinutes: true,
-                                      ),
-                                      style: Theme.of(
-                                        context,
-                                      ).textTheme.bodySmall,
-                                    ),
-                                  ],
-                                ),
                               ),
                               const SizedBox(height: 8),
                               // Main transport: the play button as the single
@@ -266,7 +274,7 @@ class NowPlayingScreen extends ConsumerWidget {
                                           .read(
                                             playbackControllerProvider.notifier,
                                           )
-                                          .seekBy(-settings.seekStep),
+                                          .seekBy(-seekStep),
                                     ),
                                   IconButton(
                                     iconSize: 36,
@@ -280,12 +288,10 @@ class NowPlayingScreen extends ConsumerWidget {
                                   ),
                                   GradientFab(
                                     size: 72,
-                                    icon: playback.isPlaying
+                                    icon: isPlaying
                                         ? Icons.pause
                                         : Icons.play_arrow,
-                                    tooltip: playback.isPlaying
-                                        ? 'Pause'
-                                        : 'Play',
+                                    tooltip: isPlaying ? 'Pause' : 'Play',
                                     onPressed: () => ref
                                         .read(
                                           playbackControllerProvider.notifier,
@@ -314,7 +320,7 @@ class NowPlayingScreen extends ConsumerWidget {
                                           .read(
                                             playbackControllerProvider.notifier,
                                           )
-                                          .seekBy(settings.seekStep),
+                                          .seekBy(seekStep),
                                     ),
                                 ],
                               ),
@@ -329,16 +335,16 @@ class NowPlayingScreen extends ConsumerWidget {
                                   if (!compact) ...[
                                     IconButton(
                                       icon: Icon(
-                                        playback.shuffleEnabled
+                                        shuffleEnabled
                                             ? Icons.shuffle_on_outlined
                                             : Icons.shuffle,
                                       ),
-                                      color: playback.shuffleEnabled
+                                      color: shuffleEnabled
                                           ? Theme.of(
                                               context,
                                             ).colorScheme.primary
                                           : null,
-                                      tooltip: playback.shuffleEnabled
+                                      tooltip: shuffleEnabled
                                           ? 'Shuffle on'
                                           : 'Shuffle off',
                                       onPressed: () => ref
@@ -349,17 +355,16 @@ class NowPlayingScreen extends ConsumerWidget {
                                     ),
                                     IconButton(
                                       icon: Icon(
-                                        playback.repeatMode == RepeatMode.one
+                                        repeatMode == RepeatMode.one
                                             ? Icons.repeat_one
                                             : Icons.repeat,
                                       ),
-                                      color:
-                                          playback.repeatMode == RepeatMode.off
+                                      color: repeatMode == RepeatMode.off
                                           ? null
                                           : Theme.of(
                                               context,
                                             ).colorScheme.primary,
-                                      tooltip: switch (playback.repeatMode) {
+                                      tooltip: switch (repeatMode) {
                                         RepeatMode.off => 'Repeat off',
                                         RepeatMode.all => 'Repeat all',
                                         RepeatMode.one => 'Repeat one',
@@ -391,6 +396,12 @@ class NowPlayingScreen extends ConsumerWidget {
                                     ),
                                   ],
                                   IconButton(
+                                    icon: const Icon(Icons.lyrics_outlined),
+                                    tooltip: 'Lyrics',
+                                    onPressed: () =>
+                                        LyricsSheet.show(context, song),
+                                  ),
+                                  IconButton(
                                     icon: const Icon(Icons.mood),
                                     tooltip: 'Tag vibes',
                                     onPressed: () =>
@@ -403,13 +414,13 @@ class NowPlayingScreen extends ConsumerWidget {
                                       context,
                                       ref,
                                       song,
-                                      playback.sourcePlaylistId,
+                                      sourcePlaylistId,
                                       compact: compact,
                                     ),
                                   ),
                                 ],
                               ),
-                              if (settings.effectiveVisualizerPlacement ==
+                              if (effectivePlacement ==
                                   VisualizerPlacement.belowControls) ...[
                                 const SizedBox(height: 16),
                                 WaveVisualizer(
@@ -431,22 +442,9 @@ class NowPlayingScreen extends ConsumerWidget {
   void _showSpeedPicker(BuildContext context, WidgetRef ref, double current) {
     showModalBottomSheet<void>(
       context: context,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final speed in _speedOptions)
-              ListTile(
-                title: Text('${speed}x'),
-                trailing: speed == current ? const Icon(Icons.check) : null,
-                onTap: () {
-                  ref.read(playbackControllerProvider.notifier).setSpeed(speed);
-                  Navigator.of(context).pop();
-                },
-              ),
-          ],
-        ),
-      ),
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => const _SpeedAndPitchSheet(),
     );
   }
 
@@ -461,6 +459,7 @@ class NowPlayingScreen extends ConsumerWidget {
       context,
       canRemoveFromPlaylist: sourcePlaylistId != null,
       showTransportExtras: compact,
+      canSetRingtone: !song.isVideo && !song.filePath.startsWith('content://'),
     );
     if (!context.mounted || action == null) return;
 
@@ -483,7 +482,9 @@ class NowPlayingScreen extends ConsumerWidget {
         await SleepTimerSheet.show(context);
       case NowPlayingMoreAction.share:
         await SharePlus.instance.share(
-          ShareParams(text: 'Listening to "${song.title}" by ${song.artist}'),
+          ShareParams(
+            text: 'Listening to "${song.title}" by ${song.displayArtist}',
+          ),
         );
       case NowPlayingMoreAction.playbackSpeed:
         _showSpeedPicker(
@@ -509,22 +510,18 @@ class NowPlayingScreen extends ConsumerWidget {
         }
       case NowPlayingMoreAction.removeFromLibrary:
         if (await confirmAndRemoveFromLibrary(context, ref, song)) {
-          await _skipPastDeleted(ref);
+          if (ref.read(playbackControllerProvider).currentSong == null &&
+              context.mounted) {
+            Navigator.of(context).maybePop();
+          }
         }
       case NowPlayingMoreAction.deleteFromDevice:
         if (await confirmAndDeleteFromDevice(context, ref, song)) {
-          await _skipPastDeleted(ref);
+          if (ref.read(playbackControllerProvider).currentSong == null &&
+              context.mounted) {
+            Navigator.of(context).maybePop();
+          }
         }
-    }
-  }
-
-  /// Moves off a song that has just left the library, so Now Playing isn't
-  /// left showing a track that no longer exists.
-  Future<void> _skipPastDeleted(WidgetRef ref) async {
-    try {
-      await ref.read(playbackControllerProvider.notifier).next();
-    } catch (_) {
-      // Nothing left to skip to.
     }
   }
 
@@ -592,30 +589,44 @@ class _MediaCenterpiece extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings =
-        ref.watch(settingsStreamProvider).value ?? const AppSettings();
-    final placement = settings.effectiveVisualizerPlacement;
+    final (
+      placement,
+      showAlbumArt,
+      isCircularSeekBar,
+      visualizerAsArtworkFallback,
+    ) = ref.watch(
+      settingsStreamProvider.select((s) {
+        final v = s.value ?? const AppSettings();
+        return (
+          v.effectiveVisualizerPlacement,
+          v.showAlbumArtInNowPlaying,
+          v.visualizerIsCircularSeekBar,
+          v.visualizerAsArtworkFallback,
+        );
+      }),
+    );
     // Sized from the screen rather than a LayoutBuilder because this sits
     // inside an IntrinsicHeight, which LayoutBuilder doesn't support; the
     // FittedBox below absorbs any squeeze from short viewports.
     final screen = MediaQuery.sizeOf(context);
     final artSize = math.min(screen.width - 72, screen.height * 0.30);
-    final showsArtworkSlot =
-        settings.showAlbumArtInNowPlaying || !placement.showsArtwork;
+    final showsArtworkSlot = showAlbumArt || !placement.showsArtwork;
 
     // A circular style standing in for the seek bar takes the artwork slot
     // outright: the ring is the progress bar and the artwork sits inside it.
-    if (settings.visualizerIsCircularSeekBar) {
-      final playback = ref.watch(playbackControllerProvider);
+    if (isCircularSeekBar) {
+      final (position, duration) = ref.watch(
+        playbackControllerProvider.select((s) => (s.position, s.duration)),
+      );
       return Center(
         child: FittedBox(
           fit: BoxFit.scaleDown,
           child: VisualizerRingSeekBar(
             song: song,
             size: artSize,
-            position: playback.position,
-            duration: playback.duration,
-            showArtwork: settings.showAlbumArtInNowPlaying,
+            position: position,
+            duration: duration,
+            showArtwork: showAlbumArt,
             onSeek: (value) =>
                 ref.read(playbackControllerProvider.notifier).seek(value),
           ),
@@ -638,7 +649,7 @@ class _MediaCenterpiece extends ConsumerWidget {
                       iconSize: 64,
                       // Only handed a visualizer when the user asked for the
                       // fallback; otherwise the icon placeholder stands.
-                      fallback: settings.visualizerAsArtworkFallback
+                      fallback: visualizerAsArtworkFallback
                           ? _ArtworkSlotVisualizer(size: artSize)
                           : null,
                     )
@@ -689,6 +700,72 @@ class _ArtworkSlotVisualizer extends ConsumerWidget {
   }
 }
 
+/// Isolates `position` and `duration` rebuilds to the seek bar and time labels
+/// so the rest of [NowPlayingScreen] doesn't rebuild on every position tick.
+class _ProgressSection extends ConsumerStatefulWidget {
+  const _ProgressSection({
+    required this.visualizerIsSeekBar,
+    required this.visualizerIsCircularSeekBar,
+    required this.onSeek,
+  });
+
+  final bool visualizerIsSeekBar;
+  final bool visualizerIsCircularSeekBar;
+  final ValueChanged<Duration> onSeek;
+
+  @override
+  ConsumerState<_ProgressSection> createState() => _ProgressSectionState();
+}
+
+class _ProgressSectionState extends ConsumerState<_ProgressSection> {
+  double? _dragMs;
+
+  @override
+  Widget build(BuildContext context) {
+    final (position, duration) = ref.watch(
+      playbackControllerProvider.select((s) => (s.position, s.duration)),
+    );
+    final currentMs = _dragMs ?? position.inMilliseconds.toDouble();
+    final displayPosition = Duration(
+      milliseconds: currentMs.round().clamp(0, duration.inMilliseconds),
+    );
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _ProgressBar(
+          position: position,
+          duration: duration,
+          dragMs: _dragMs,
+          visualizerIsSeekBar: widget.visualizerIsSeekBar,
+          visualizerIsCircularSeekBar: widget.visualizerIsCircularSeekBar,
+          onDragChanged: (value) => setState(() => _dragMs = value),
+          onSeek: (target) {
+            setState(() => _dragMs = null);
+            widget.onSeek(target);
+          },
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                formatTrackDuration(displayPosition),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              Text(
+                formatTrackDuration(duration),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// Whatever is showing progress and scrubbing right now.
 ///
 /// Usually a plain slider. Under [VisualizerPlacement.seekBar] the visualizer
@@ -700,37 +777,52 @@ class _ProgressBar extends ConsumerWidget {
   const _ProgressBar({
     required this.position,
     required this.duration,
-    required this.settings,
+    required this.dragMs,
+    required this.visualizerIsSeekBar,
+    required this.visualizerIsCircularSeekBar,
+    required this.onDragChanged,
     required this.onSeek,
   });
 
   final Duration position;
   final Duration duration;
-  final AppSettings settings;
+  final double? dragMs;
+  final bool visualizerIsSeekBar;
+  final bool visualizerIsCircularSeekBar;
+  final ValueChanged<double?> onDragChanged;
   final ValueChanged<Duration> onSeek;
 
   static const _height = 56.0;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (settings.visualizerIsCircularSeekBar) return const SizedBox.shrink();
+    if (visualizerIsCircularSeekBar) return const SizedBox.shrink();
 
-    if (settings.visualizerIsSeekBar) {
+    if (visualizerIsSeekBar) {
       return VisualizerTrackSeekBar(
         position: position,
         duration: duration,
+        onDragPositionChanged: (dragPos) =>
+            onDragChanged(dragPos?.inMilliseconds.toDouble()),
         onSeek: onSeek,
         height: _height,
       );
     }
 
+    final maxMs = duration.inMilliseconds > 0
+        ? duration.inMilliseconds.toDouble()
+        : 1.0;
+    final valueMs = (dragMs ?? position.inMilliseconds.toDouble()).clamp(
+      0.0,
+      maxMs,
+    );
+
     return Slider(
       min: 0,
-      max: duration.inMilliseconds > 0 ? duration.inMilliseconds.toDouble() : 1,
-      value: position.inMilliseconds
-          .clamp(0, duration.inMilliseconds)
-          .toDouble(),
-      onChanged: (value) => onSeek(Duration(milliseconds: value.round())),
+      max: maxMs,
+      value: valueMs,
+      onChanged: onDragChanged,
+      onChangeEnd: (value) => onSeek(Duration(milliseconds: value.round())),
     );
   }
 }
@@ -740,8 +832,14 @@ class _CrossfadeIndicator extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(settingsStreamProvider).value;
-    if (settings == null || !settings.crossfadeEnabled) {
+    final crossfade = ref.watch(
+      settingsStreamProvider.select((s) {
+        final v = s.value;
+        if (v == null || !v.crossfadeEnabled) return null;
+        return v.crossfadeDuration;
+      }),
+    );
+    if (crossfade == null) {
       return const SizedBox.shrink();
     }
     return Padding(
@@ -756,10 +854,157 @@ class _CrossfadeIndicator extends ConsumerWidget {
           ),
           const SizedBox(width: 4),
           Text(
-            'Crossfade ${settings.crossfadeDuration.inSeconds}s',
+            'Crossfade ${crossfade.inSeconds}s',
             style: Theme.of(context).textTheme.bodySmall,
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _SpeedAndPitchSheet extends ConsumerStatefulWidget {
+  const _SpeedAndPitchSheet();
+
+  @override
+  ConsumerState<_SpeedAndPitchSheet> createState() =>
+      _SpeedAndPitchSheetState();
+}
+
+class _SpeedAndPitchSheetState extends ConsumerState<_SpeedAndPitchSheet> {
+  double? _dragSpeed;
+  double? _dragPitch;
+
+  @override
+  Widget build(BuildContext context) {
+    final (savedSpeed, savedPitch) = ref.watch(
+      playbackControllerProvider.select((s) => (s.speed, s.pitch)),
+    );
+    final speed = _dragSpeed ?? savedSpeed;
+    final pitch = _dragPitch ?? savedPitch;
+    final controller = ref.read(playbackControllerProvider.notifier);
+    final theme = Theme.of(context);
+
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Speed & Pitch',
+                    style: theme.textTheme.titleLarge,
+                  ),
+                ),
+                if (speed != 1.0 || pitch != 1.0)
+                  TextButton(
+                    onPressed: () {
+                      setState(() {
+                        _dragSpeed = null;
+                        _dragPitch = null;
+                      });
+                      controller.setSpeed(1.0);
+                      controller.setPitch(1.0);
+                    },
+                    child: const Text('Reset'),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text('Playback speed', style: theme.textTheme.titleSmall),
+                Text(
+                  '${speed.toStringAsFixed(2)}x',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: theme.colorScheme.primary,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final option in _speedOptions)
+                  ChoiceChip(
+                    label: Text('${option}x'),
+                    selected: (speed - option).abs() < 0.01,
+                    onSelected: (_) {
+                      setState(() => _dragSpeed = null);
+                      controller.setSpeed(option);
+                    },
+                  ),
+              ],
+            ),
+            Slider(
+              min: 0.5,
+              max: 2.0,
+              divisions: 30,
+              value: speed.clamp(0.5, 2.0),
+              label: '${speed.toStringAsFixed(2)}x',
+              onChanged: (value) {
+                setState(() => _dragSpeed = value);
+                // Preview live without hammering SQLite on every tick.
+                controller.setSpeed(value, persist: false);
+              },
+              onChangeEnd: (value) {
+                setState(() => _dragSpeed = null);
+                controller.setSpeed(value);
+              },
+            ),
+            const Divider(height: 24),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text('Pitch', style: theme.textTheme.titleSmall),
+                Text(
+                  '${pitch.toStringAsFixed(2)}x',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: theme.colorScheme.primary,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final (label, value) in _pitchPresets)
+                  ChoiceChip(
+                    label: Text(label),
+                    selected: (pitch - value).abs() < 0.02,
+                    onSelected: (_) {
+                      setState(() => _dragPitch = null);
+                      controller.setPitch(value);
+                    },
+                  ),
+              ],
+            ),
+            Slider(
+              min: 0.5,
+              max: 2.0,
+              divisions: 30,
+              value: pitch.clamp(0.5, 2.0),
+              label: '${pitch.toStringAsFixed(2)}x',
+              onChanged: (value) {
+                setState(() => _dragPitch = value);
+                controller.setPitch(value);
+              },
+              onChangeEnd: (value) {
+                setState(() => _dragPitch = null);
+                controller.setPitch(value);
+              },
+            ),
+          ],
+        ),
       ),
     );
   }

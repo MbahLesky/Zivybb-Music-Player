@@ -132,6 +132,21 @@ class GameScoreRepository {
       _database.gameScores,
     )..where((t) => t.songId.equals(songId))).go();
   }
+
+  /// Emits the highest rhythm-mode scores across the library, ordered by
+  /// [GameScores.highScore] descending.
+  Stream<List<GameScoreEntry>> watchTopScores({int limit = 10}) {
+    final query = _database.select(_database.gameScores)
+      ..where((t) => t.highScore.isBiggerThanValue(0))
+      ..orderBy([
+        (t) => OrderingTerm.desc(t.highScore),
+        (t) => OrderingTerm.desc(t.maxCombo),
+      ])
+      ..limit(limit);
+    return query.watch().map(
+      (rows) => rows.map(GameScoreEntry.fromRow).toList(growable: false),
+    );
+  }
 }
 
 final gameScoreRepositoryProvider = Provider<GameScoreRepository>((ref) {
@@ -143,4 +158,8 @@ final gameScoreStreamProvider = StreamProvider.family<GameScoreEntry, String>((
   songId,
 ) {
   return ref.watch(gameScoreRepositoryProvider).watchScore(songId);
+});
+
+final topGameScoresStreamProvider = StreamProvider<List<GameScoreEntry>>((ref) {
+  return ref.watch(gameScoreRepositoryProvider).watchTopScores();
 });

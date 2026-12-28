@@ -35,6 +35,9 @@ class PlaybackState {
     this.previewModeEnabled = false,
     this.repeatMode = RepeatMode.off,
     this.speed = 1.0,
+    this.pitch = 1.0,
+    this.skipSilenceEnabled = false,
+    this.loudnessGainDb = 0.0,
     this.sourcePlaylistId,
   });
 
@@ -47,6 +50,9 @@ class PlaybackState {
   final bool previewModeEnabled;
   final RepeatMode repeatMode;
   final double speed;
+  final double pitch;
+  final bool skipSilenceEnabled;
+  final double loudnessGainDb;
 
   /// The playlist this queue was played from, if any — lets the Now Playing
   /// screen's "more" menu offer "Remove from playlist" only when it makes
@@ -66,7 +72,7 @@ class PlaybackState {
   /// leave it untouched.
   PlaybackState copyWith({
     List<Song>? queue,
-    int? currentIndex,
+    Object? currentIndex = _unset,
     bool? isPlaying,
     Duration? position,
     Duration? duration,
@@ -74,11 +80,16 @@ class PlaybackState {
     bool? previewModeEnabled,
     RepeatMode? repeatMode,
     double? speed,
+    double? pitch,
+    bool? skipSilenceEnabled,
+    double? loudnessGainDb,
     Object? sourcePlaylistId = _unset,
   }) {
     return PlaybackState(
       queue: queue ?? this.queue,
-      currentIndex: currentIndex ?? this.currentIndex,
+      currentIndex: identical(currentIndex, _unset)
+          ? this.currentIndex
+          : currentIndex as int?,
       isPlaying: isPlaying ?? this.isPlaying,
       position: position ?? this.position,
       duration: duration ?? this.duration,
@@ -86,6 +97,9 @@ class PlaybackState {
       previewModeEnabled: previewModeEnabled ?? this.previewModeEnabled,
       repeatMode: repeatMode ?? this.repeatMode,
       speed: speed ?? this.speed,
+      pitch: pitch ?? this.pitch,
+      skipSilenceEnabled: skipSilenceEnabled ?? this.skipSilenceEnabled,
+      loudnessGainDb: loudnessGainDb ?? this.loudnessGainDb,
       sourcePlaylistId: identical(sourcePlaylistId, _unset)
           ? this.sourcePlaylistId
           : sourcePlaylistId as String?,
@@ -101,6 +115,10 @@ class PlaybackController extends Notifier<PlaybackState> {
   /// reporting past [previewClipDuration] during the async gap before the
   /// track actually changes.
   bool _previewSkipPending = false;
+
+  /// Tracks which song was most recently counted as played so paused session
+  /// restores and queue reorders/removals don't inflate `playCount`.
+  String? _lastRecordedSongId;
 
   /// Rate-limits session writes. Position updates arrive many times a
   /// second; persisting each one would hammer the database for no benefit,
@@ -118,17 +136,28 @@ class PlaybackController extends Notifier<PlaybackState> {
         (duration) =>
             state = state.copyWith(duration: duration ?? Duration.zero),
       ),
-      _player.playingStream.listen(
-        (isPlaying) => state = state.copyWith(isPlaying: isPlaying),
-      ),
+      _player.playingStream.listen((isPlaying) {
+        final wasPlaying = state.isPlaying;
+        state = state.copyWith(isPlaying: isPlaying);
+        if (isPlaying && !wasPlaying) {
+          _recordCurrentSongIfNeeded();
+        }
+      }),
       _player.currentIndexStream.listen((index) {
         if (index != null) {
           _previewSkipPending = false;
           state = state.copyWith(currentIndex: index);
-          final song = state.currentSong;
-          if (song != null) {
-            ref.read(songRepositoryProvider).recordPlayed(song.id);
+          if (state.isPlaying) {
+            _recordCurrentSongIfNeeded();
           }
+        } else if (state.queue.isEmpty) {
+          _lastRecordedSongId = null;
+          state = state.copyWith(
+            currentIndex: null,
+            isPlaying: false,
+            position: Duration.zero,
+            duration: Duration.zero,
+          );
         }
       }),
       _player.playbackErrorIndexStream.listen(_onPlaybackError),
@@ -141,15 +170,19 @@ class PlaybackController extends Notifier<PlaybackState> {
     });
 
     // Keep the engine's crossfade config in sync with the persisted setting.
-    ref.listen(settingsStreamProvider, (previous, next) {
-      final settings = next.value;
-      if (settings != null) {
-        _player.setCrossfadeSettings(
-          enabled: settings.crossfadeEnabled,
-          duration: settings.crossfadeDuration,
-        );
-      }
-    }, fireImmediately: true);
+    ref.listen(
+      settingsStreamProvider.select(
+        (s) => s.value == null
+            ? null
+            : (s.value!.crossfadeEnabled, s.value!.crossfadeDuration),
+      ),
+      (previous, next) {
+        if (next != null) {
+          _player.setCrossfadeSettings(enabled: next.$1, duration: next.$2);
+        }
+      },
+      fireImmediately: true,
+    );
 
     // Keep the device equalizer in sync with the selected preset.
     ref.listen(effectiveEqualizerBandGainsProvider, (previous, next) {
@@ -161,6 +194,13 @@ class PlaybackController extends Notifier<PlaybackState> {
     }, fireImmediately: true);
 
     return const PlaybackState();
+  }
+
+  void _recordCurrentSongIfNeeded() {
+    final song = state.currentSong;
+    if (song == null || song.id == _lastRecordedSongId) return;
+    _lastRecordedSongId = song.id;
+    unawaited(ref.read(songRepositoryProvider).recordPlayed(song.id));
   }
 
   void _onPosition(Duration position) {
@@ -228,7 +268,7 @@ class PlaybackController extends Notifier<PlaybackState> {
     final index = resumeIndex < 0 ? 0 : resumeIndex;
 
     state = state.copyWith(
-      queue: queue,
+      queue: List<Song>.unmodifiable(queue),
       currentIndex: index,
       shuffleEnabled: session.shuffleEnabled,
       repeatMode: session.repeatMode,
@@ -249,17 +289,13 @@ class PlaybackController extends Notifier<PlaybackState> {
     }
   }
 
-  /// Marks the failed track missing and skips past it (SRS F-5.3): a
-  /// deleted or corrupt file should never crash playback.
+  /// Marks the failed track missing (SRS F-5.3). Skipping past a failed active
+  /// track is handled by [AudioPlayerService] itself so crossfade and gapless
+  /// engines share the same bounded retry budget without double-skipping.
   Future<void> _onPlaybackError(int index) async {
     if (index >= 0 && index < state.queue.length) {
       final song = state.queue[index];
       await ref.read(songRepositoryProvider).setMissing(song.id, true);
-    }
-    try {
-      await _player.seekToNext();
-    } catch (_) {
-      // Nothing left to skip to.
     }
   }
 
@@ -273,15 +309,66 @@ class PlaybackController extends Notifier<PlaybackState> {
     required int startIndex,
     String? sourcePlaylistId,
   }) async {
+    if (queue.isEmpty) return;
+    final copiedQueue = List<Song>.unmodifiable(queue);
+    final clampedStart = startIndex.clamp(0, copiedQueue.length - 1);
+    _previewSkipPending = false;
+    _lastRecordedSongId = null;
     state = state.copyWith(
-      queue: queue,
-      currentIndex: startIndex,
+      queue: copiedQueue,
+      currentIndex: clampedStart,
+      position: Duration.zero,
       sourcePlaylistId: sourcePlaylistId,
     );
-    await _player.loadQueue(queue, initialIndex: startIndex);
+    await _player.loadQueue(copiedQueue, initialIndex: clampedStart);
     await _player.play();
     unawaited(saveSession());
   }
+
+  /// Inserts [songs] immediately after the currently playing track (or starts
+  /// playing them right away if the queue is currently empty).
+  Future<void> playNext(List<Song> songs) async {
+    if (songs.isEmpty) return;
+    if (state.queue.isEmpty) {
+      await playQueue(songs, startIndex: 0);
+      return;
+    }
+    final insertIndex = ((state.currentIndex ?? -1) + 1).clamp(
+      0,
+      state.queue.length,
+    );
+    final newQueue = List<Song>.unmodifiable(
+      [...state.queue]..insertAll(insertIndex, songs),
+    );
+    final currentIdx = state.currentIndex;
+    final adjustedIndex = currentIdx != null && insertIndex <= currentIdx
+        ? currentIdx + songs.length
+        : currentIdx;
+    state = state.copyWith(queue: newQueue, currentIndex: adjustedIndex);
+    await _player.insertQueueItems(insertIndex, songs, playNext: true);
+    unawaited(saveSession());
+  }
+
+  /// Single-song convenience wrapper for [playNext].
+  Future<void> playNextSong(Song song) => playNext([song]);
+
+  /// Appends [songs] to the end of the active playback queue (or starts
+  /// playing them right away if the queue is currently empty).
+  Future<void> addToQueue(List<Song> songs) async {
+    if (songs.isEmpty) return;
+    if (state.queue.isEmpty) {
+      await playQueue(songs, startIndex: 0);
+      return;
+    }
+    final insertIndex = state.queue.length;
+    final newQueue = List<Song>.unmodifiable([...state.queue, ...songs]);
+    state = state.copyWith(queue: newQueue);
+    await _player.insertQueueItems(insertIndex, songs);
+    unawaited(saveSession());
+  }
+
+  /// Single-song convenience wrapper for [addToQueue].
+  Future<void> addSongToQueue(Song song) => addToQueue([song]);
 
   /// Shuffles [queue] and plays it from the start, enabling shuffle mode
   /// if it isn't already on. Backs the home screen's "shuffle all" action
@@ -292,22 +379,26 @@ class PlaybackController extends Notifier<PlaybackState> {
     String? sourcePlaylistId,
   }) async {
     if (queue.isEmpty) return;
-    if (!state.shuffleEnabled) {
-      await toggleShuffle();
-    }
     final shuffled = List<Song>.of(queue)..shuffle();
     await playQueue(
       shuffled,
       startIndex: 0,
       sourcePlaylistId: sourcePlaylistId,
     );
+    // Enable shuffle after loading so the chosen first track stays at the
+    // front rather than being re-shuffled before playback starts.
+    if (!state.shuffleEnabled) {
+      await toggleShuffle();
+    }
   }
 
   /// Jumps to [index] in the current queue (Queue screen tap-to-play).
   Future<void> skipToIndex(int index) async {
     if (index < 0 || index >= state.queue.length) return;
-    await _player.skipToIndex(index);
+    _lastRecordedSongId = null;
     state = state.copyWith(currentIndex: index);
+    await _player.skipToIndex(index);
+    unawaited(saveSession());
   }
 
   Future<void> togglePlayPause() => state.isPlaying ? pause() : play();
@@ -334,8 +425,10 @@ class PlaybackController extends Notifier<PlaybackState> {
     await _player.seek(target);
   }
 
-  Future<void> toggleShuffle() async {
-    final enabled = !state.shuffleEnabled;
+  Future<void> toggleShuffle() => setShuffleModeEnabled(!state.shuffleEnabled);
+
+  Future<void> setShuffleModeEnabled(bool enabled) async {
+    if (enabled == state.shuffleEnabled) return;
     await _player.setShuffleModeEnabled(enabled);
     state = state.copyWith(shuffleEnabled: enabled);
     unawaited(saveSession());
@@ -347,36 +440,57 @@ class PlaybackController extends Notifier<PlaybackState> {
 
   /// Cycles Off -> Repeat all -> Repeat one -> Off, for a single tap-to-cycle
   /// repeat button.
-  Future<void> cycleRepeatMode() async {
+  Future<void> cycleRepeatMode() {
     final next = switch (state.repeatMode) {
       RepeatMode.off => RepeatMode.all,
       RepeatMode.all => RepeatMode.one,
       RepeatMode.one => RepeatMode.off,
     };
-    await _player.setRepeatMode(next);
-    state = state.copyWith(repeatMode: next);
+    return setRepeatMode(next);
+  }
+
+  Future<void> setRepeatMode(RepeatMode mode) async {
+    if (mode == state.repeatMode) return;
+    await _player.setRepeatMode(mode);
+    state = state.copyWith(repeatMode: mode);
     unawaited(saveSession());
   }
 
-  Future<void> setSpeed(double speed) async {
+  Future<void> setSpeed(double speed, {bool persist = true}) async {
     await _player.setSpeed(speed);
     state = state.copyWith(speed: speed);
-    unawaited(saveSession());
+    if (persist) unawaited(saveSession());
+  }
+
+  Future<void> setPitch(double pitch) async {
+    await _player.setPitch(pitch);
+    state = state.copyWith(pitch: pitch);
+  }
+
+  Future<void> setSkipSilenceEnabled(bool enabled) async {
+    await _player.setSkipSilenceEnabled(enabled);
+    state = state.copyWith(skipSilenceEnabled: enabled);
+  }
+
+  Future<void> setLoudnessGainDb(double gainDb) async {
+    final clamped = gainDb.clamp(0.0, 15.0);
+    await _player.setLoudnessGainDb(clamped);
+    state = state.copyWith(loudnessGainDb: clamped);
   }
 
   /// Jumps straight to [index] in the queue (Queue screen "play now").
   Future<void> playAt(int index) async {
+    if (index < 0 || index >= state.queue.length) return;
+    _lastRecordedSongId = null;
+    state = state.copyWith(currentIndex: index);
     await _player.jumpTo(index);
     await _player.play();
+    unawaited(saveSession());
   }
 
   /// Moves the queue item at [oldIndex] to [newIndex] (Queue screen
   /// reorder). [newIndex] follows `ReorderableListView.onReorderItem`'s
   /// convention: already adjusted for the item's removal, usable directly.
-  ///
-  /// Which track stays current is settled by the player service, which knows
-  /// the active engine, and comes back through `currentIndexStream` — so it
-  /// is deliberately not recomputed here.
   Future<void> reorderQueue(int oldIndex, int newIndex) async {
     if (oldIndex == newIndex) return;
     if (oldIndex < 0 || oldIndex >= state.queue.length) return;
@@ -385,7 +499,25 @@ class PlaybackController extends Notifier<PlaybackState> {
     final newQueue = [...state.queue];
     final item = newQueue.removeAt(oldIndex);
     newQueue.insert(newIndex, item);
-    state = state.copyWith(queue: newQueue);
+
+    final currentIdx = state.currentIndex;
+    final int? adjustedIndex;
+    if (currentIdx == null) {
+      adjustedIndex = null;
+    } else if (oldIndex == currentIdx) {
+      adjustedIndex = newIndex;
+    } else if (oldIndex < currentIdx && newIndex >= currentIdx) {
+      adjustedIndex = currentIdx - 1;
+    } else if (oldIndex > currentIdx && newIndex <= currentIdx) {
+      adjustedIndex = currentIdx + 1;
+    } else {
+      adjustedIndex = currentIdx;
+    }
+
+    state = state.copyWith(
+      queue: List<Song>.unmodifiable(newQueue),
+      currentIndex: adjustedIndex,
+    );
     await _player.moveQueueItem(oldIndex, newIndex);
     unawaited(saveSession());
   }
@@ -395,9 +527,59 @@ class PlaybackController extends Notifier<PlaybackState> {
     if (index < 0 || index >= state.queue.length) return;
 
     final newQueue = [...state.queue]..removeAt(index);
-    state = state.copyWith(queue: newQueue);
+    if (newQueue.isEmpty) {
+      _lastRecordedSongId = null;
+      state = state.copyWith(
+        queue: const [],
+        currentIndex: null,
+        isPlaying: false,
+        position: Duration.zero,
+        duration: Duration.zero,
+      );
+      await _player.removeQueueItem(index);
+      unawaited(ref.read(playbackSessionRepositoryProvider).clear());
+      return;
+    }
+
+    final currentIdx = state.currentIndex;
+    final int? adjustedIndex;
+    if (currentIdx == null) {
+      adjustedIndex = null;
+    } else if (index < currentIdx) {
+      adjustedIndex = currentIdx - 1;
+    } else if (index == currentIdx) {
+      _lastRecordedSongId = null;
+      adjustedIndex = index.clamp(0, newQueue.length - 1);
+    } else {
+      adjustedIndex = currentIdx;
+    }
+    state = state.copyWith(
+      queue: List<Song>.unmodifiable(newQueue),
+      currentIndex: adjustedIndex,
+    );
     await _player.removeQueueItem(index);
     unawaited(saveSession());
+  }
+
+  /// Removes every occurrence of [songId] from the active playback queue
+  /// (e.g. when a song is removed from the library or deleted from the
+  /// device), advancing or stopping playback if it was the current track.
+  Future<void> removeSongById(String songId) async {
+    for (var i = state.queue.length - 1; i >= 0; i--) {
+      if (state.queue[i].id == songId) {
+        await removeFromQueue(i);
+      }
+    }
+  }
+
+  /// Drops any queued tracks whose IDs are no longer in [validSongIds] (e.g.
+  /// after toggling video inclusion off or narrowing library sources).
+  Future<void> pruneSongsNotIn(Set<String> validSongIds) async {
+    for (var i = state.queue.length - 1; i >= 0; i--) {
+      if (!validSongIds.contains(state.queue[i].id)) {
+        await removeFromQueue(i);
+      }
+    }
   }
 
   /// Scrambles the queue into a fresh random order and restarts playback
@@ -415,6 +597,15 @@ class PlaybackController extends Notifier<PlaybackState> {
   /// Sorts the queue by [sort] without interrupting the current track.
   Future<void> sortQueue(QueueSort sort) async {
     if (state.queue.isEmpty) return;
+    final currentIdx = state.currentIndex;
+    final current = state.currentSong;
+    var currentOccurrence = 0;
+    if (current != null && currentIdx != null) {
+      for (var i = 0; i < currentIdx && i < state.queue.length; i++) {
+        if (state.queue[i] == current) currentOccurrence++;
+      }
+    }
+
     final sorted = [...state.queue]
       ..sort(switch (sort) {
         QueueSort.title => (a, b) => a.title.toLowerCase().compareTo(
@@ -425,12 +616,29 @@ class PlaybackController extends Notifier<PlaybackState> {
         ),
         QueueSort.duration => (a, b) => a.duration.compareTo(b.duration),
       });
-    final current = state.currentSong;
+
+    int? newCurrentIndex;
+    if (current != null) {
+      var seen = 0;
+      for (var i = 0; i < sorted.length; i++) {
+        if (sorted[i] == current) {
+          if (seen == currentOccurrence) {
+            newCurrentIndex = i;
+            break;
+          }
+          seen++;
+        }
+      }
+      newCurrentIndex ??= sorted.indexOf(current);
+      if (newCurrentIndex < 0) newCurrentIndex = 0;
+    }
+
     state = state.copyWith(
-      queue: sorted,
-      currentIndex: current == null ? null : sorted.indexOf(current),
+      queue: List<Song>.unmodifiable(sorted),
+      currentIndex: newCurrentIndex,
     );
     await _player.setQueueOrder(sorted);
+    unawaited(saveSession());
   }
 }
 
